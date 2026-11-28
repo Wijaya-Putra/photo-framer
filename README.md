@@ -4,7 +4,7 @@ Photo Framer puts a photo inside a white frame and writes the camera details und
 
 ![A beach photo in a white frame, with "Shot on FUJIFILM X-M5" and "45 mm f/5.6 1/4000s ISO1250" below it](docs/images/sample.jpg)
 
-The output is a 1080 px wide JPEG, sized for Instagram. The output keeps no EXIF data, so no GPS location leaks.
+The output is a 1080 px wide JPEG. Everything happens in your browser: the photo is never uploaded, and the output keeps no EXIF data, so no GPS location leaks.
 
 ## Quick start
 
@@ -23,6 +23,7 @@ Open http://localhost:3000.
 | `npm run build` | Build for production             |
 | `npm run start` | Run the production build         |
 | `npm run lint`  | Run ESLint                       |
+| `npm test`      | Run the unit tests (Vitest)      |
 
 No environment variables are needed.
 
@@ -32,68 +33,28 @@ No environment variables are needed.
 2. Pick the EXIF tags to show (Make, Model, Focal Length, Aperture, Shutter Speed, ISO).
 3. Pick an aspect ratio: 1:1, 4:5, 9:16, 3:2 or 16:9. The photo is center-cropped to fit.
 4. Change padding, font sizes and spacing if you want.
-5. Click **Download Image** to save `framed-image.jpg`.
+5. Click **Download Image**. The file is named after your photo, for example `DSCF0412-framed.jpg`.
 
-The preview on the right is the real image the server makes. It updates 500 ms after your last change.
+The preview on the right is the same image as the download, at a smaller size. A photo with no EXIF data still gets a frame; any caption line with no data is left out.
 
 ## How it works
 
+Everything runs in the browser ([ADR 0001](docs/adr/0001-render-in-the-browser.md)). There is no server API.
+
 ```
-Browser (app/page.tsx)                         Server (app/api/generate-frame/route.ts)
-──────────────────────                         ────────────────────────────────────────
-reads EXIF with exifreader
-builds the two text lines
-  ── POST multipart/form-data ──────────────▶  resizes + crops the photo with sharp
-                                               draws the text as SVG
-  ◀───────────────── image/jpeg ────────────   puts both on a white canvas
+Main thread (app/page.tsx)              Web Worker (lib/render-worker.ts)
+──────────────────────────              ─────────────────────────────────
+reads EXIF with ExifReader
+  ── Photo + EXIF + settings ────────▶  decodes the Photo upright (EXIF orientation)
+                                        planFrame() → sizes, crop, caption lines
+                                        draws on an OffscreenCanvas
+  ◀───────────── JPEG blob ──────────   exports JPEG quality 92, no EXIF
 shows it as the preview / download
 ```
 
-- EXIF is read in the browser. The server never reads EXIF. It only draws the text it gets.
-- All rendering happens on the server, so the preview and the download are the same image.
-
-## API
-
-### `POST /api/generate-frame`
-
-The body is `multipart/form-data`.
-
-| Field            | Required | Default | Meaning                                       |
-| ---------------- | -------- | ------- | --------------------------------------------- |
-| `image`          | yes      | —       | The photo file                                |
-| `makeModelText`  | yes      | —       | Line 1, shown as "Shot on **<text>**"         |
-| `settingsText`   | yes      | —       | Line 2, for example `45 mm  f/5.6  1/4000s  ISO1250` |
-| `aspectRatio`    | no       | `1:1`   | `W:H` of the photo area                       |
-| `padding`        | no       | `18`    | Top, left and right frame width, in px        |
-| `bottomPadding`  | no       | `28`    | Space below the last text line, in px         |
-| `fontSizeTitle`  | no       | `26`    | Font size of line 1, in px                    |
-| `fontSizeSetting`| no       | `16`    | Font size of line 2, in px                    |
-| `textGap`        | no       | `52`    | Distance from the photo to line 1, in px      |
-| `textLineHeight` | no       | `28`    | Distance from line 1 to line 2, in px         |
-
-The number fields must be whole numbers of 0 or more. An empty number field uses the default. `padding` must leave room for the photo: `padding * 2` must be less than 1080.
-
-Note: the UI sends `padding=26` by default, not the API default of `18`.
-
-Responses:
-
-- `200`: the framed JPEG (quality 100), with `Content-Type: image/jpeg`.
-- `400`: the input is not correct. The body names the field, for example:
-  - `{ "error": "Missing field: settingsText" }`
-  - `{ "error": "Invalid field: padding must be a whole number of 0 or more" }`
-  - `{ "error": "Invalid field: padding leaves no room for the photo" }`
-- `500`: `{ "error": "Error processing image" }`. sharp failed. The server log has the cause.
-
-Example:
-
-```bash
-curl -X POST http://localhost:3000/api/generate-frame \
-  -F image=@photo.jpg \
-  --form-string makeModelText="FUJIFILM X-M5" \
-  --form-string settingsText="45 mm  f/5.6  1/4000s  ISO1250" \
-  -F aspectRatio=3:2 \
-  -o framed.jpg
-```
+- `planFrame()` in `lib/frame-plan.ts` holds every frame and caption rule as a pure function, with unit tests. The worker only draws the plan.
+- Sizes are fractions of the output width, so the frame looks the same at every output size. The UI fields are in px at the 1080 px base.
+- Decoding and drawing happen in the worker, so the page stays responsive with large photos.
 
 ## Project layout
 
@@ -101,10 +62,14 @@ curl -X POST http://localhost:3000/api/generate-frame \
 app/
   page.tsx                     The whole UI: upload, EXIF, settings, preview
   layout.tsx                   Root layout and fonts
-  api/generate-frame/route.ts  Image rendering endpoint
 components/ui/                 shadcn/ui components (generated, do not edit by hand)
+lib/frame-plan.ts              planFrame(): frame and caption rules (pure, tested)
+lib/download-name.ts           framedFileName(): download file names (pure, tested)
+lib/render-worker.ts           Web Worker that decodes and draws a Frame Plan
+lib/renderer.ts                Main-thread client for the worker
 lib/utils.ts                   cn() class name helper
 hooks/use-mobile.ts            useIsMobile() hook
+docs/adr/                      Architecture decision records
 docs/agents/                   Notes for coding agents
 docs/images/                   Images for this README
 ```
@@ -113,8 +78,9 @@ docs/images/                   Images for this README
 
 - [Next.js](https://nextjs.org) 16 (App Router), React 19, TypeScript
 - [Tailwind CSS](https://tailwindcss.com) 4 and [shadcn/ui](https://ui.shadcn.com)
-- [sharp](https://sharp.pixelplumbing.com) for image work on the server
 - [ExifReader](https://github.com/mattiasw/ExifReader) for EXIF in the browser
+- Canvas (`OffscreenCanvas` in a Web Worker) for rendering
+- [Vitest](https://vitest.dev) for unit tests
 
 ## Contributing
 
