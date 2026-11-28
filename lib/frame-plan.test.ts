@@ -247,3 +247,32 @@ describe("Download Width", () => {
     expect(sized(4096, "3:2")).toMatchObject({ width: 4096, reduced: false });
   });
 });
+
+describe("Frame colour", () => {
+  const DARK = ["#1f2937", "#3f3f46"]; // Camera Line, Exposure Line
+  const LIGHT = ["#f4f4f5", "#d4d4d8"];
+  const framed = (frameColor: string) => plan(fujiExif, { frameColor });
+  const textColors = (frameColor: string) => framed(frameColor).lines.map((l) => l.color);
+
+  it("uses the chosen Frame colour", () => {
+    expect(framed("#123456").frameColor).toBe("#123456");
+    expect(plan(fujiExif).frameColor).toBe("#ffffff");
+    // A value that is not #rrggbb falls back to the white Frame.
+    expect(framed("red").frameColor).toBe("#ffffff");
+    expect(textColors("red")).toEqual(DARK);
+  });
+
+  it("gives dark text on a white Frame and light text on a black Frame", () => {
+    expect(textColors("#ffffff")).toEqual(DARK);
+    expect(textColors("#000000")).toEqual(LIGHT);
+  });
+
+  it("gives the more readable text on a mid-tone Frame", () => {
+    // WCAG contrast of the Camera Line: on #777777 light is 4.07:1 and dark 3.28:1; on #999999 dark is 5.15:1, light 2.59:1.
+    expect(textColors("#777777")).toEqual(LIGHT);
+    expect(textColors("#999999")).toEqual(DARK);
+    // A saturated colour: pure yellow is bright, pure blue is dark.
+    expect(textColors("#ffff00")).toEqual(DARK);
+    expect(textColors("#0000ff")).toEqual(LIGHT);
+  });
+});

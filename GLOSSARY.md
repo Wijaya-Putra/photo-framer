@@ -9,7 +9,7 @@ The image that the user uploads.
 _Avoid_: Picture, image file, upload
 
 **Frame**:
-The white border around the Photo.
+The border around the Photo. The Frame is white by default; the user can pick black or any other colour. The Caption text turns dark or light, whichever reads better on the Frame colour.
 _Avoid_: Border, padding (as a noun for the whole border)
 
 **Caption**:
