@@ -51,3 +51,11 @@ _Avoid_: Current photo, active image
 **Preview**:
 The Framed Photo of the Selected Photo, as the page shows it before the download.
 _Avoid_: Live preview, server preview
+
+**Download Width**:
+The width of the downloaded Framed Photo: 1080 px (the default), 2048 px, 4096 px, or Full. When the Framed Photo is bigger than the canvas limit of the browser, the app makes it smaller and tells the user.
+_Avoid_: Output size, resolution, export size
+
+**Full**:
+The Download Width that keeps every pixel of the cropped Photo. The Photo area is as wide as the cropped Photo.
+_Avoid_: Max, original size, native

@@ -3,7 +3,9 @@
 import { planFrame, type FramePlan, type PlanInput } from "./frame-plan";
 
 export type RenderRequest = Omit<PlanInput, "photo"> & { id: number; file: File };
-export type RenderResponse = { id: number; blob: Blob } | { id: number; error: string };
+/** `width` and `reduced` come from the Frame Plan, so the page can say when the canvas limit made the download smaller. */
+export type RenderResult = { blob: Blob; width: number; reduced: boolean };
+export type RenderResponse = ({ id: number } & RenderResult) | { id: number; error: string };
 
 // Structured clone gives a new File object per message, so compare by content identity.
 const fileKey = (f: File) => `${f.name}|${f.size}|${f.lastModified}`;
@@ -68,7 +70,7 @@ self.onmessage = async (event: MessageEvent<RenderRequest>) => {
     const plan = planFrame({ ...rest, photo: { width: bitmap.width, height: bitmap.height } });
     // Canvas export writes no EXIF data, so no GPS location leaks.
     const blob = await draw(plan, bitmap).convertToBlob({ type: "image/jpeg", quality: 0.92 });
-    response = { id, blob };
+    response = { id, blob, width: plan.width, reduced: plan.reduced };
   } catch (error) {
     response = { id, error: error instanceof Error ? error.message : String(error) };
   }
