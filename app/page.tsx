@@ -96,7 +96,7 @@ export default function Home() {
   const [previewBlobUrl, setPreviewBlobUrl] = useState<string | null>(null);
   const [isUpdatingPreview, setIsUpdatingPreview] = useState(false);
 
-  // Cuztomization
+  // Customization
   const [aspectRatio, setAspectRatio] = useState("1:1");
   const [framePadding, setFramePadding] = useState("26");
   const [fontSizeTitle, setFontSizeTitle] = useState("26");
@@ -202,7 +202,7 @@ export default function Home() {
           .filter(Boolean)
           .join("  ");
 
-        // Cuztomization
+        // Customization
         const formData = new FormData();
         formData.append("image", selectedFile as Blob);
         formData.append("makeModelText", makeModelText);

@@ -9,34 +9,60 @@ export async function POST(req: NextRequest) {
     const makeModelText = formData.get("makeModelText") as string | null;
     const settingsText = formData.get("settingsText") as string | null;
 
-    // Customization
-    const padding = parseInt((formData.get("padding") as string) || "18");
-    const fontSizeTitle = parseInt(
-      (formData.get("fontSizeTitle") as string) || "26",
-    );
-    const fontSizeSetting = parseInt(
-      (formData.get("fontSizeSetting") as string) || "16",
-    );
-    const textGapToImage = parseInt(
-      (formData.get("textGap") as string) || "52",
-    );
-    const textLineHeight = parseInt(
-      (formData.get("textLineHeight") as string) || "28",
-    );
-    const bottomPadding = parseInt(
-      (formData.get("bottomPadding") as string) || "28",
-    );
-    const aspectRatio = (formData.get("aspectRatio") as string) || "1:1";
-
     if (!file || !makeModelText || !settingsText) {
-      return NextResponse.json({ error: "No image provided" }, { status: 400 });
+      const missing = !file
+        ? "image"
+        : !makeModelText
+          ? "makeModelText"
+          : "settingsText";
+      return NextResponse.json(
+        { error: `Missing field: ${missing}` },
+        { status: 400 },
+      );
     }
+
+    // Customization: empty or absent fields use the default
+    const defaults = {
+      padding: 18,
+      fontSizeTitle: 26,
+      fontSizeSetting: 16,
+      textGap: 52,
+      textLineHeight: 28,
+      bottomPadding: 28,
+    };
+    const numbers = { ...defaults };
+    for (const name of Object.keys(defaults) as (keyof typeof defaults)[]) {
+      const raw = formData.get(name);
+      if (raw === null || raw === "") continue;
+      if (typeof raw !== "string" || !/^\d+$/.test(raw)) {
+        return NextResponse.json(
+          { error: `Invalid field: ${name} must be a whole number of 0 or more` },
+          { status: 400 },
+        );
+      }
+      numbers[name] = Number(raw);
+    }
+    const {
+      padding,
+      fontSizeTitle,
+      fontSizeSetting,
+      textGap: textGapToImage,
+      textLineHeight,
+      bottomPadding,
+    } = numbers;
+    const aspectRatio = (formData.get("aspectRatio") as string) || "1:1";
 
     const imageBuffer = Buffer.from(await file.arrayBuffer());
 
     // Image Setup
     const targetWidth = 1080;
     const imageWidth = targetWidth - padding * 2;
+    if (imageWidth <= 0) {
+      return NextResponse.json(
+        { error: "Invalid field: padding leaves no room for the photo" },
+        { status: 400 },
+      );
+    }
 
     // Calculate aspect ratio of image
     let imageHeight = imageWidth;
@@ -99,8 +125,8 @@ export async function POST(req: NextRequest) {
     return new NextResponse(finalImage, {
       status: 200,
       headers: {
-        contentType: "image/jpeg",
-        contentDisposition: 'attachment; filename="framed-image.jpg"',
+        "Content-Type": "image/jpeg",
+        "Content-Disposition": 'attachment; filename="framed-image.jpg"',
       },
     });
   } catch (error) {
