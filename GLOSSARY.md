@@ -16,6 +16,10 @@ _Avoid_: Border, padding (as a noun for the whole border)
 The text under the Photo. The Caption has up to two lines: the Camera Line and the Exposure Line. A line with no data is left out.
 _Avoid_: Text, metadata text, label
 
+**Caption Font**:
+The typeface of the Caption: Sans-serif (the default), Serif, Monospace or Script. One Caption Font applies to the whole Batch.
+_Avoid_: Typeface, text style
+
 **Camera Line**:
 The first Caption line, "Shot on <Make Model>". "Shot on" is fixed and always comes first. With no camera name, the whole line, "Shot on" included, is left out.
 _Avoid_: Title, make-model text

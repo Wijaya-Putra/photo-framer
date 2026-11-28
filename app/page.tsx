@@ -34,6 +34,8 @@ import {
   type Rotation,
 } from "@/lib/frame-plan";
 import { createRenderer, type Renderer } from "@/lib/renderer";
+import { fontFaceRulesInDocument, fontFacesFor } from "@/lib/caption-font";
+import { CAPTION_FONTS, CAPTION_FONT_ITEMS, type CaptionFont } from "@/app/fonts";
 import { framedFileName } from "@/lib/download-name";
 import { cn } from "@/lib/utils";
 import { MAX_BATCH_SIZE, fitToBatch, isHeic, rotatePhoto, selectionAfterRemove } from "@/lib/batch";
@@ -84,6 +86,10 @@ const ASPECT_RATIOS = [
   { value: "21:9", label: "Cinema (21:9)" },
   { value: CUSTOM, label: "Custom W:H" },
 ];
+
+/** The @font-face rules of a Caption font, for the render worker. Browser only. */
+const captionFontFaces = (font: CaptionFont) =>
+  fontFacesFor(CAPTION_FONTS[font].font.style.fontFamily, fontFaceRulesInDocument());
 
 async function readExif(photo: File): Promise<Exif> {
   try {
@@ -146,6 +152,7 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   // A value from DOWNLOAD_WIDTHS, as the Select gives it.
   const [downloadWidth, setDownloadWidth] = useState("1080");
+  const [captionFont, setCaptionFont] = useState<CaptionFont>("sans");
   // Set when the canvas limit made the last download smaller than the chosen size.
   const [sizeNotice, setSizeNotice] = useState<string | null>(null);
   const [previewWidth, setPreviewWidth] = useState(1080);
@@ -245,7 +252,7 @@ export default function Home() {
     setIsUpdatingPreview(true);
 
     renderer
-      .render({ file, exif, rotation, settings, outputWidth: previewWidth })
+      .render({ file, exif, rotation, settings, outputWidth: previewWidth, fontFaces: captionFontFaces(captionFont) })
       .then(({ blob }) => {
         if (request !== latestRequest.current) return;
         setError(null);
@@ -264,7 +271,7 @@ export default function Home() {
       .finally(() => {
         if (request === latestRequest.current) setIsUpdatingPreview(false);
       });
-  }, [selected, settings, previewWidth]);
+  }, [selected, settings, previewWidth, captionFont]);
 
   // Download: render again at full download width.
   const handleDownload = async () => {
@@ -274,7 +281,14 @@ export default function Home() {
     try {
       setSizeNotice(null);
       const outputWidth = downloadWidth === FULL ? FULL : Number(downloadWidth);
-      const { blob, width, reduced } = await renderer.render({ file, exif, rotation, settings, outputWidth });
+      const { blob, width, reduced } = await renderer.render({
+        file,
+        exif,
+        rotation,
+        settings,
+        outputWidth,
+        fontFaces: captionFontFaces(captionFont),
+      });
       if (reduced) {
         setSizeNotice(
           `The download is ${width} px wide, smaller than you chose. A bigger Framed Photo is past the canvas limit of this browser.`,
@@ -381,6 +395,24 @@ export default function Home() {
           <FieldSet>
             <FieldLegend>Caption</FieldLegend>
             <FieldGroup className="gap-4">
+              <Select
+                items={CAPTION_FONT_ITEMS}
+                value={captionFont}
+                onValueChange={(font) => {
+                  if (font) setCaptionFont(font as CaptionFont);
+                }}
+              >
+                <SelectTrigger className="w-full" aria-label="Caption font">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {CAPTION_FONT_ITEMS.map((item) => (
+                    <SelectItem key={item.value} value={item.value} className={CAPTION_FONTS[item.value].font.className}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               {allValidTags.length > 0 ? (
                 <div className="grid grid-cols-2 gap-2">
                   <Field orientation="horizontal" className="col-span-2">
