@@ -10,7 +10,7 @@ const subscribe = () => () => {};
 
 /** Dark mode switch. The theme follows the system setting until the user flips the switch. */
 export function ThemeSwitch() {
-  const { resolvedTheme, setTheme } = useTheme();
+  const { resolvedTheme, systemTheme, setTheme } = useTheme();
   // The theme is unknown during server rendering, so render the switch only in the browser.
   const isBrowser = useSyncExternalStore(subscribe, () => true, () => false);
   if (!isBrowser) return <div className="h-5 w-24" aria-hidden />;
@@ -24,7 +24,11 @@ export function ThemeSwitch() {
       <Switch
         id="theme-switch"
         checked={resolvedTheme === "dark"}
-        onCheckedChange={(dark) => setTheme(dark ? "dark" : "light")}
+        onCheckedChange={(dark) => {
+          const wanted = dark ? "dark" : "light";
+          // Matching the system again means "follow the system" again, so the override can be undone.
+          setTheme(wanted === systemTheme ? "system" : wanted);
+        }}
       />
     </div>
   );

@@ -28,7 +28,8 @@ export function SizeSlider({ label, value, max, onChange }: SizeSliderProps) {
         min={0}
         max={max * 100}
         step={0.1}
-        value={percent}
+        // An array value: with a plain number the shadcn Slider falls back to [min, max] and renders two thumbs.
+        value={[percent]}
         onValueChange={(next) => onChange((Array.isArray(next) ? next[0] : next) / 100)}
       />
     </Field>

@@ -32,7 +32,7 @@ No environment variables are needed.
 1. Drop a photo on the page, or click the drop area to choose one.
 2. Under **Caption**, pick the EXIF tags to show (Make, Model, focal length, aperture, shutter speed, ISO).
 3. Under **Aspect Ratio**, pick 1:1, 4:5, 9:16, 3:2 or 16:9. The photo is center-cropped to fit.
-4. Move the sliders to change the frame width, caption sizes and spacing. Each value is a percent of the image width.
+4. Move the sliders to change the frame width, caption sizes and spacing. Each value is a percent of the framed photo's width.
 5. Under **Output**, click **Download**. The file is named after your photo, for example `DSCF0412-framed.jpg`.
 
 The preview is the same image as the download, rendered at the size of your screen. The page follows your system's dark mode setting; the **Dark mode** switch overrides it. A photo with no EXIF data still gets a frame; any caption line with no data is left out.
@@ -60,8 +60,11 @@ shows it as the preview / download
 
 ```
 app/
-  page.tsx                     The whole UI: upload, EXIF, settings, preview
-  layout.tsx                   Root layout and fonts
+  page.tsx                     Page state and layout: Photo, EXIF, settings, Preview, download
+  layout.tsx                   Root layout, fonts and theme provider
+components/photo-drop-zone.tsx Drop area / file chooser for Photos
+components/size-slider.tsx     Slider for a size, shown in percent
+components/theme-switch.tsx    Dark mode switch
 components/ui/                 shadcn/ui components (generated, do not edit by hand)
 lib/frame-plan.ts              planFrame(): frame and caption rules (pure, tested)
 lib/download-name.ts           framedFileName(): download file names (pure, tested)

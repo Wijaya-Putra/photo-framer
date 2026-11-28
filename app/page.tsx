@@ -69,17 +69,18 @@ async function readExif(photo: File): Promise<Exif> {
   }
 }
 
-/** Preview render width: the column's width in device pixels, rounded up so small resizes do not re-render. */
+// Preview render width: the column's width in device pixels, rounded up to a step so small resizes do not re-render.
+const PREVIEW_WIDTH_STEP = 120;
 function previewWidthFor(element: HTMLElement): number {
   const devicePixels = element.clientWidth * window.devicePixelRatio;
-  return Math.min(MAX_PREVIEW_WIDTH, Math.max(120, Math.ceil(devicePixels / 120) * 120));
+  return Math.min(MAX_PREVIEW_WIDTH, Math.max(PREVIEW_WIDTH_STEP, Math.ceil(devicePixels / PREVIEW_WIDTH_STEP) * PREVIEW_WIDTH_STEP));
 }
 
 export default function Home() {
   const [photo, setPhoto] = useState<File | null>(null);
   const [exif, setExif] = useState<Exif>({});
   const [settings, setSettings] = useState<FrameSettings>(DEFAULT_SETTINGS);
-  const update = (change: Partial<FrameSettings>) => setSettings((s) => ({ ...s, ...change }));
+  const updateSettings = (change: Partial<FrameSettings>) => setSettings((s) => ({ ...s, ...change }));
 
   // Preview
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -108,12 +109,12 @@ export default function Home() {
   }, []);
 
   const toggleAllTagsVisibility = () => {
-    update({ visibleTags: isAllTagsVisible ? [] : allValidTags });
+    updateSettings({ visibleTags: isAllTagsVisible ? [] : allValidTags });
   };
 
   const toggleTagVisibility = (tag: CaptionTag) => {
     const visible = settings.visibleTags;
-    update({ visibleTags: visible.includes(tag) ? visible.filter((t) => t !== tag) : [...visible, tag] });
+    updateSettings({ visibleTags: visible.includes(tag) ? visible.filter((t) => t !== tag) : [...visible, tag] });
   };
 
   const choosePhoto = async (picked: File) => {
@@ -253,19 +254,19 @@ export default function Home() {
                 label="Camera Line size"
                 value={settings.cameraFontSize}
                 max={0.06}
-                onChange={(cameraFontSize) => update({ cameraFontSize })}
+                onChange={(cameraFontSize) => updateSettings({ cameraFontSize })}
               />
               <SizeSlider
                 label="Exposure Line size"
                 value={settings.exposureFontSize}
                 max={0.05}
-                onChange={(exposureFontSize) => update({ exposureFontSize })}
+                onChange={(exposureFontSize) => updateSettings({ exposureFontSize })}
               />
               <SizeSlider
                 label="Space between lines"
                 value={settings.lineGap}
                 max={0.1}
-                onChange={(lineGap) => update({ lineGap })}
+                onChange={(lineGap) => updateSettings({ lineGap })}
               />
             </FieldGroup>
           </FieldSet>
@@ -279,19 +280,19 @@ export default function Home() {
                 label="Frame width"
                 value={settings.frameWidth}
                 max={0.1}
-                onChange={(frameWidth) => update({ frameWidth })}
+                onChange={(frameWidth) => updateSettings({ frameWidth })}
               />
               <SizeSlider
                 label="Space below photo"
                 value={settings.textGap}
                 max={0.15}
-                onChange={(textGap) => update({ textGap })}
+                onChange={(textGap) => updateSettings({ textGap })}
               />
               <SizeSlider
                 label="Space below caption"
                 value={settings.bottomPadding}
                 max={0.1}
-                onChange={(bottomPadding) => update({ bottomPadding })}
+                onChange={(bottomPadding) => updateSettings({ bottomPadding })}
               />
             </FieldGroup>
           </FieldSet>
@@ -304,7 +305,7 @@ export default function Home() {
               items={ASPECT_RATIOS}
               value={settings.aspectRatio}
               onValueChange={(aspectRatio) => {
-                if (aspectRatio) update({ aspectRatio });
+                if (aspectRatio) updateSettings({ aspectRatio });
               }}
             >
               <SelectTrigger className="w-full" aria-label="Aspect Ratio">

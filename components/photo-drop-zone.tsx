@@ -40,7 +40,7 @@ export function PhotoDropZone({ onPhoto, compact = false }: PhotoDropZoneProps) 
       <span className={compact ? "sr-only" : "text-base font-medium text-foreground"}>
         {compact ? "Choose another photo" : "Drop photos here or click to choose"}
       </span>
-      {!compact && <span className="text-sm">JPEG or PNG. Your photos stay on this device.</span>}
+      {!compact && <span className="text-sm">Your photos stay on this device.</span>}
       {compact && <span aria-hidden>Change</span>}
       <input
         type="file"
