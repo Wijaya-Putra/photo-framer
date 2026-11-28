@@ -29,13 +29,13 @@ No environment variables are needed.
 
 ## How to use
 
-1. Upload a photo.
-2. Pick the EXIF tags to show (Make, Model, Focal Length, Aperture, Shutter Speed, ISO).
-3. Pick an aspect ratio: 1:1, 4:5, 9:16, 3:2 or 16:9. The photo is center-cropped to fit.
-4. Change padding, font sizes and spacing if you want.
-5. Click **Download Image**. The file is named after your photo, for example `DSCF0412-framed.jpg`.
+1. Drop a photo on the page, or click the drop area to choose one.
+2. Under **Caption**, pick the EXIF tags to show (Make, Model, focal length, aperture, shutter speed, ISO).
+3. Under **Aspect Ratio**, pick 1:1, 4:5, 9:16, 3:2 or 16:9. The photo is center-cropped to fit.
+4. Move the sliders to change the frame width, caption sizes and spacing. Each value is a percent of the image width.
+5. Under **Output**, click **Download**. The file is named after your photo, for example `DSCF0412-framed.jpg`.
 
-The preview on the right is the same image as the download, at a smaller size. A photo with no EXIF data still gets a frame; any caption line with no data is left out.
+The preview is the same image as the download, rendered at the size of your screen. The page follows your system's dark mode setting; the **Dark mode** switch overrides it. A photo with no EXIF data still gets a frame; any caption line with no data is left out.
 
 ## How it works
 
@@ -53,7 +53,7 @@ shows it as the preview / download
 ```
 
 - `planFrame()` in `lib/frame-plan.ts` holds every frame and caption rule as a pure function, with unit tests. The worker only draws the plan.
-- Sizes are fractions of the output width, so the frame looks the same at every output size. The UI fields are in px at the 1080 px base.
+- Sizes are fractions of the output width, so the frame looks the same at every output size. The sliders show these fractions as percents.
 - Decoding and drawing happen in the worker, so the page stays responsive with large photos.
 
 ## Project layout
