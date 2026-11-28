@@ -1,8 +1,10 @@
 // Web Worker: decodes the Photo and draws a Frame Plan off the main thread (ADR 0001).
 // No layout or Caption rules here; they all live in the Frame Plan.
 import { planFrame, type FramePlan, type PlanInput } from "./frame-plan";
+import { facesForText, type FontFaceSource } from "./caption-font";
 
-export type RenderRequest = Omit<PlanInput, "photo"> & { id: number; file: File };
+/** `fontFaces` are the @font-face rules of the Caption font, read from the page (see caption-font.ts). */
+export type RenderRequest = Omit<PlanInput, "photo"> & { id: number; file: File; fontFaces: FontFaceSource[] };
 /** `width` and `reduced` come from the Frame Plan, so the page can say when the canvas limit made the download smaller. */
 export type RenderResult = { blob: Blob; width: number; reduced: boolean };
 export type RenderResponse = ({ id: number } & RenderResult) | { id: number; error: string };
@@ -25,10 +27,44 @@ async function decode(file: File): Promise<ImageBitmap> {
   return bitmap;
 }
 
-const font = (bold: boolean, size: number) =>
-  `${bold ? "bold " : ""}${size}px Arial, Helvetica, sans-serif`;
+// A worker has its own font set; the page fonts are not in it.
+const workerFonts = (self as unknown as { fonts: FontFaceSet }).fonts;
+// One load per font file, kept for the life of the worker.
+const fontLoads = new Map<string, Promise<unknown>>();
 
-function draw(plan: FramePlan, bitmap: ImageBitmap): OffscreenCanvas {
+/**
+ * Loads the faces the Caption text needs, so the first draw never uses a fallback font. Returns the family.
+ * A character that no face covers (Japanese in the Script font, say) still draws in the generic sans-serif.
+ */
+async function loadCaptionFont(fontFaces: FontFaceSource[], text: string): Promise<string> {
+  if (!text) return fontFaces[0]?.family ?? "sans-serif";
+  // Fail loudly: a Framed Photo in a silent fallback font would not match what the user picked.
+  if (!fontFaces.length) throw new Error("The Caption font is not in the page stylesheet.");
+  await Promise.all(
+    facesForText(fontFaces, text).map((f) => {
+      const key = `${f.family}|${f.source}|${f.weight}|${f.style}`;
+      let load = fontLoads.get(key);
+      if (!load) {
+        const face = new FontFace(f.family, f.source, { weight: f.weight, style: f.style, unicodeRange: f.unicodeRange });
+        workerFonts.add(face);
+        // Forget a failed load, so the next render tries again.
+        load = face.load().catch((error) => {
+          fontLoads.delete(key);
+          workerFonts.delete(face);
+          throw error;
+        });
+        fontLoads.set(key, load);
+      }
+      return load;
+    }),
+  );
+  return fontFaces[0].family;
+}
+
+const font = (family: string, bold: boolean, size: number) =>
+  `${bold ? "bold " : ""}${size}px "${family}", sans-serif`;
+
+function draw(plan: FramePlan, bitmap: ImageBitmap, family: string): OffscreenCanvas {
   const canvas = new OffscreenCanvas(plan.width, plan.height);
   const ctx = canvas.getContext("2d")!;
   ctx.fillStyle = plan.frameColor;
@@ -48,28 +84,29 @@ function draw(plan: FramePlan, bitmap: ImageBitmap): OffscreenCanvas {
   ctx.textBaseline = "alphabetic";
   for (const line of plan.lines) {
     ctx.fillStyle = line.color;
-    ctx.font = font(false, line.fontSize);
+    ctx.font = font(family, false, line.fontSize);
     const prefixWidth = ctx.measureText(line.prefix).width;
-    ctx.font = font(line.bold, line.fontSize);
+    ctx.font = font(family, line.bold, line.fontSize);
     const textWidth = ctx.measureText(line.text).width;
     const x = (plan.width - prefixWidth - textWidth) / 2;
 
-    ctx.font = font(false, line.fontSize);
+    ctx.font = font(family, false, line.fontSize);
     ctx.fillText(line.prefix, x, line.y);
-    ctx.font = font(line.bold, line.fontSize);
+    ctx.font = font(family, line.bold, line.fontSize);
     ctx.fillText(line.text, x + prefixWidth, line.y);
   }
   return canvas;
 }
 
 self.onmessage = async (event: MessageEvent<RenderRequest>) => {
-  const { id, file, ...rest } = event.data;
+  const { id, file, fontFaces, ...rest } = event.data;
   let response: RenderResponse;
   try {
     const bitmap = await decode(file);
     const plan = planFrame({ ...rest, photo: { width: bitmap.width, height: bitmap.height } });
     // Canvas export writes no EXIF data, so no GPS location leaks.
-    const blob = await draw(plan, bitmap).convertToBlob({ type: "image/jpeg", quality: 0.92 });
+    const family = await loadCaptionFont(fontFaces, plan.lines.map((l) => l.prefix + l.text).join(""));
+    const blob = await draw(plan, bitmap, family).convertToBlob({ type: "image/jpeg", quality: 0.92 });
     response = { id, blob, width: plan.width, reduced: plan.reduced };
   } catch (error) {
     response = { id, error: error instanceof Error ? error.message : String(error) };
