@@ -240,24 +240,18 @@ export default function Home() {
   const handleDownload = async () => {
     const renderer = rendererRef.current;
     if (!selected || !renderer) return;
-    const photo = selected.file;
+    const { file, exif, rotation } = selected;
     try {
-      const blob = await renderer.render({
-        file: photo,
-        exif,
-        rotation: selected.rotation,
-        settings,
-        outputWidth: DOWNLOAD_WIDTH,
-      });
+      const blob = await renderer.render({ file, exif, rotation, settings, outputWidth: DOWNLOAD_WIDTH });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
-      link.download = framedFileName(photo.name);
+      link.download = framedFileName(file.name);
       link.href = url;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 0);
     } catch (err) {
       console.error("Error rendering download:", err);
-      setError(`Could not make the download for ${photo.name}.`);
+      setError(`Could not make the download for ${file.name}.`);
     }
   };
 
