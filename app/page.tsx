@@ -65,7 +65,7 @@ const ASPECT_RATIOS = [
 async function readExif(photo: File): Promise<Exif> {
   try {
     // EXIF sits in the first 64 KB of a JPEG; reading only the head keeps big Photos off the main thread.
-    // shortcut: other formats can store EXIF later in the file; read the whole file if #8 adds them.
+    // shortcut: other formats can store EXIF later in the file; read the whole file when such formats show no Caption.
     const tags = ExifReader.load(await photo.slice(0, 128 * 1024).arrayBuffer());
     const exif: Exif = {};
     for (const tag of CAPTION_TAGS) {
@@ -81,6 +81,7 @@ async function readExif(photo: File): Promise<Exif> {
 }
 
 // Decodes the Photo once at thumbnail size; a Photo the browser cannot decode throws here.
+// createImageBitmap decodes off the main thread, so only the small canvas draw runs on it.
 async function makeThumbnail(photo: File): Promise<string> {
   const bitmap = await createImageBitmap(photo, {
     imageOrientation: "from-image",
@@ -140,7 +141,8 @@ export default function Home() {
   }, []);
 
   const toggleAllTagsVisibility = () => {
-    updateSettings({ visibleTags: isAllTagsVisible ? [] : allValidTags });
+    // All tags, not only the Selected Photo's: the setting is shared by every Photo in the Batch.
+    updateSettings({ visibleTags: isAllTagsVisible ? [] : CAPTION_TAGS });
   };
 
   const toggleTagVisibility = (tag: CaptionTag) => {
@@ -152,11 +154,12 @@ export default function Home() {
   const addPhotos = async (picked: File[]) => {
     const { accepted, rejectedCount } = fitToBatch(picked, batchSize.current);
     batchSize.current += accepted.length;
-    const messages: string[] = [];
+    // Append, not replace: an earlier add can still be loading and add its own messages.
+    const notify = (message: string) => setNotices((n) => [...n, message]);
+    setNotices([]);
     if (rejectedCount > 0) {
-      messages.push(`A Batch holds up to ${MAX_BATCH_SIZE} photos, so ${rejectedCount} photo(s) were not added.`);
+      notify(`A Batch holds up to ${MAX_BATCH_SIZE} photos, so ${rejectedCount} photo(s) were not added.`);
     }
-    setNotices(messages);
 
     for (const file of accepted) {
       try {
@@ -167,12 +170,11 @@ export default function Home() {
       } catch (err) {
         console.error(`Could not decode ${file.name}:`, err);
         batchSize.current--;
-        messages.push(
+        notify(
           isHeic(file)
             ? `This browser cannot open the HEIC photo ${file.name}. Export it as JPEG and add it again.`
             : `This browser cannot open ${file.name}, so it was skipped.`,
         );
-        setNotices([...messages]);
       }
     }
   };
@@ -250,8 +252,8 @@ export default function Home() {
       <div className="grid flex-1 content-start gap-6 p-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:p-6">
         {/* Preview and thumbnails: first on a phone, wide left column on a desktop */}
         <main ref={previewColumn} className="flex min-w-0 flex-col gap-4">
-          {[error, ...notices].filter(Boolean).map((message) => (
-            <Alert variant="destructive" key={message}>
+          {[error, ...notices].filter(Boolean).map((message, i) => (
+            <Alert variant="destructive" key={i}>
               <AlertDescription role="alert">{message}</AlertDescription>
             </Alert>
           ))}

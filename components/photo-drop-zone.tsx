@@ -3,6 +3,7 @@
 import { useState, type DragEvent } from "react";
 import { ImagePlus } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { MAX_BATCH_SIZE } from "@/lib/batch";
 
 interface PhotoDropZoneProps {
   onPhotos: (photos: File[]) => void;
@@ -40,7 +41,7 @@ export function PhotoDropZone({ onPhotos, compact = false }: PhotoDropZoneProps)
       <span className={compact ? "sr-only" : "text-base font-medium text-foreground"}>
         {compact ? "Add photos" : "Drop photos here or click to choose"}
       </span>
-      {!compact && <span className="text-sm">Up to 20 photos. Your photos stay on this device.</span>}
+      {!compact && <span className="text-sm">Up to {MAX_BATCH_SIZE} photos. Your photos stay on this device.</span>}
       {compact && <span aria-hidden>Add</span>}
       <input
         type="file"
