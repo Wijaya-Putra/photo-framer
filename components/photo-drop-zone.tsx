@@ -3,22 +3,23 @@
 import { useState, type DragEvent } from "react";
 import { ImagePlus } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { MAX_BATCH_SIZE } from "@/lib/batch";
 
 interface PhotoDropZoneProps {
-  onPhoto: (photo: File) => void;
+  onPhotos: (photos: File[]) => void;
   /** Small button-sized version for the thumbnail row; the large version is the empty state. */
   compact?: boolean;
 }
 
-/** Drop a Photo here, or click to choose one. */
-export function PhotoDropZone({ onPhoto, compact = false }: PhotoDropZoneProps) {
+/** Drop Photos here, or click to choose them. */
+export function PhotoDropZone({ onPhotos, compact = false }: PhotoDropZoneProps) {
   const [isDragging, setIsDragging] = useState(false);
 
   const handleDrop = (event: DragEvent) => {
     event.preventDefault();
     setIsDragging(false);
-    const photo = event.dataTransfer.files[0];
-    if (photo) onPhoto(photo);
+    const photos = [...event.dataTransfer.files];
+    if (photos.length) onPhotos(photos);
   };
 
   return (
@@ -38,18 +39,19 @@ export function PhotoDropZone({ onPhoto, compact = false }: PhotoDropZoneProps) 
     >
       <ImagePlus className={compact ? "size-5" : "size-10"} aria-hidden />
       <span className={compact ? "sr-only" : "text-base font-medium text-foreground"}>
-        {compact ? "Choose another photo" : "Drop photos here or click to choose"}
+        {compact ? "Add photos" : "Drop photos here or click to choose"}
       </span>
-      {!compact && <span className="text-sm">Your photos stay on this device.</span>}
-      {compact && <span aria-hidden>Change</span>}
+      {!compact && <span className="text-sm">Up to {MAX_BATCH_SIZE} photos. Your photos stay on this device.</span>}
+      {compact && <span aria-hidden>Add</span>}
       <input
         type="file"
         accept="image/*"
+        multiple
         className="sr-only"
         onChange={(event) => {
-          const photo = event.target.files?.[0];
-          if (photo) onPhoto(photo);
-          // Allow choosing the same file again.
+          const photos = [...(event.target.files ?? [])];
+          if (photos.length) onPhotos(photos);
+          // Allow choosing the same files again.
           event.target.value = "";
         }}
       />
