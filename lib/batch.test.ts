@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_BATCH_SIZE, fitToBatch, isHeic, rotatePhoto, selectionAfterRemove } from "./batch";
+import { MAX_BATCH_SIZE, editCaption, fitToBatch, isHeic, rotatePhoto, selectionAfterRemove } from "./batch";
 
 describe("fitToBatch", () => {
   it("takes every Photo while the Batch has room", () => {
@@ -54,5 +54,22 @@ describe("rotatePhoto", () => {
     expect(rotatePhoto(rotatePhoto(batch, "b", 90), "b", 90)[1].rotation).toBe(270);
     expect(rotatePhoto(batch, "a", -90)[0].rotation).toBe(270);
     expect(rotatePhoto([{ id: "a", rotation: 270 as const }], "a", 90)[0].rotation).toBe(0);
+  });
+});
+
+describe("editCaption", () => {
+  const batch = [
+    { id: "a", captionEdits: {} },
+    { id: "b", captionEdits: { exposure: "f/2" } },
+  ];
+
+  it("changes only the given Photo's Caption; the other Photos stay the same objects", () => {
+    const after = editCaption(batch, "b", { camera: "Leica M6" });
+    expect(after.map((p) => p.captionEdits)).toEqual([{}, { camera: "Leica M6", exposure: "f/2" }]);
+    expect(after[0]).toBe(batch[0]);
+  });
+
+  it("returns one line to the EXIF text and keeps the other edit", () => {
+    expect(editCaption(batch, "b", { exposure: undefined, camera: "X" })[1].captionEdits).toEqual({ camera: "X" });
   });
 });

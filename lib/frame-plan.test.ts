@@ -5,6 +5,7 @@ import {
   MAX_CANVAS_PIXELS,
   parseRatio,
   planFrame,
+  type CaptionEdits,
   type Exif,
   type OutputWidth,
   type Rotation,
@@ -59,6 +60,41 @@ describe("Caption", () => {
     expect(p.lines).toEqual([]);
     // Equal Frame on all four sides.
     expect(p.height).toBe(p.photo.y + p.photo.height + p.photo.y);
+  });
+});
+
+describe("Caption edits", () => {
+  const edited = (captionEdits: CaptionEdits, exif = fujiExif, overrides = {}) =>
+    planFrame({
+      photo: landscape,
+      exif,
+      captionEdits,
+      settings: { ...DEFAULT_SETTINGS, ...overrides },
+      outputWidth: 1080,
+    }).lines.map((l) => l.prefix + l.text);
+
+  it("uses the edited text, whatever the tag selection", () => {
+    expect(edited({ camera: "Fuji X-M5", exposure: "45mm f/5.6" }, fujiExif, { visibleTags: [] })).toEqual([
+      "Shot on Fuji X-M5",
+      "45mm f/5.6",
+    ]);
+  });
+
+  it("returns to the EXIF text when the user resets an edited line", () => {
+    expect(edited({ camera: undefined, exposure: undefined })).toEqual([
+      "Shot on FUJIFILM X-M5",
+      "45 mm  f/5.6  1/4000s  ISO1250",
+    ]);
+  });
+
+  it("makes the Camera Line, with 'Shot on', appear when the user types a camera name for a Photo with none", () => {
+    expect(edited({ camera: "Leica M6" }, {})).toEqual(["Shot on Leica M6"]);
+  });
+
+  it("leaves out the whole Camera Line when the user empties the camera name", () => {
+    for (const camera of ["", "   "]) {
+      expect(edited({ camera }), JSON.stringify(camera)).toEqual(["45 mm  f/5.6  1/4000s  ISO1250"]);
+    }
   });
 });
 

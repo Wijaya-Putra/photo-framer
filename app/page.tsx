@@ -11,6 +11,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Separator } from "@/components/ui/separator";
 import { Field, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import {
   Select,
   SelectContent,
@@ -25,9 +26,11 @@ import { ThemeSwitch } from "@/components/theme-switch";
 import {
   CAPTION_TAGS,
   DEFAULT_SETTINGS,
+  captionText,
   FULL,
   ORIGINAL,
   parseRatio,
+  type CaptionEdits,
   type CaptionTag,
   type Exif,
   type FrameSettings,
@@ -38,7 +41,7 @@ import { fontFaceRulesInDocument, fontFacesFor } from "@/lib/caption-font";
 import { CAPTION_FONTS, CAPTION_FONT_ITEMS, type CaptionFont } from "@/app/fonts";
 import { framedFileName } from "@/lib/download-name";
 import { cn } from "@/lib/utils";
-import { MAX_BATCH_SIZE, fitToBatch, isHeic, rotatePhoto, selectionAfterRemove } from "@/lib/batch";
+import { MAX_BATCH_SIZE, editCaption, fitToBatch, isHeic, rotatePhoto, selectionAfterRemove } from "@/lib/batch";
 
 const DOWNLOAD_WIDTHS = [
   { value: "1080", label: "1080 px wide" },
@@ -55,6 +58,7 @@ interface BatchPhoto {
   exif: Exif;
   thumbnailUrl: string;
   rotation: Rotation;
+  captionEdits: CaptionEdits;
 }
 const MAX_PREVIEW_WIDTH = 2160;
 
@@ -207,6 +211,7 @@ export default function Home() {
           exif: await readExif(file),
           thumbnailUrl,
           rotation: 0,
+          captionEdits: {},
         };
         setBatch((b) => [...b, added]);
         setSelectedId((id) => id ?? added.id);
@@ -243,16 +248,23 @@ export default function Home() {
     if (selectedId) setBatch((b) => rotatePhoto(b, selectedId, by));
   };
 
+  const editSelectedCaption = (change: CaptionEdits) => {
+    if (selectedId) setBatch((b) => editCaption(b, selectedId, change));
+  };
+  // The fields show the edited text as typed, else the EXIF text the tags give.
+  const captionEdits = selected?.captionEdits ?? {};
+  const exifCaption = captionText(exif, settings.visibleTags);
+
   // Preview: render in the worker; only the newest request may update the Preview.
   useEffect(() => {
     const renderer = rendererRef.current;
     if (!selected || !renderer) return;
-    const { file, exif, rotation } = selected;
+    const { file, exif, rotation, captionEdits } = selected;
     const request = ++latestRequest.current;
     setIsUpdatingPreview(true);
 
     renderer
-      .render({ file, exif, rotation, settings, outputWidth: previewWidth, fontFaces: captionFontFaces(captionFont) })
+      .render({ file, exif, rotation, captionEdits, settings, outputWidth: previewWidth, fontFaces: captionFontFaces(captionFont) })
       .then(({ blob }) => {
         if (request !== latestRequest.current) return;
         setError(null);
@@ -277,7 +289,7 @@ export default function Home() {
   const handleDownload = async () => {
     const renderer = rendererRef.current;
     if (!selected || !renderer) return;
-    const { file, exif, rotation } = selected;
+    const { file, exif, rotation, captionEdits } = selected;
     try {
       setSizeNotice(null);
       const outputWidth = downloadWidth === FULL ? FULL : Number(downloadWidth);
@@ -285,6 +297,7 @@ export default function Home() {
         file,
         exif,
         rotation,
+        captionEdits,
         settings,
         outputWidth,
         fontFaces: captionFontFaces(captionFont),
@@ -434,6 +447,50 @@ export default function Home() {
                 <p className="text-sm text-muted-foreground">
                   {photo ? "This photo has no camera data." : "Choose a photo to see its camera data."}
                 </p>
+              )}
+              {photo && (
+                <>
+                  <Field>
+                    <FieldLabel htmlFor="caption-camera">Camera Line</FieldLabel>
+                    <InputGroup>
+                      {/* "Shot on" is fixed text outside the field, so the user cannot edit or remove it. */}
+                      <InputGroupAddon>
+                        <InputGroupText>Shot on</InputGroupText>
+                      </InputGroupAddon>
+                      <InputGroupInput
+                        id="caption-camera"
+                        value={captionEdits.camera ?? exifCaption.camera}
+                        placeholder="Camera name"
+                        onChange={(e) => editSelectedCaption({ camera: e.target.value })}
+                      />
+                      {captionEdits.camera !== undefined && (
+                        <InputGroupAddon align="inline-end">
+                          <InputGroupButton onClick={() => editSelectedCaption({ camera: undefined })}>
+                            Reset to EXIF
+                          </InputGroupButton>
+                        </InputGroupAddon>
+                      )}
+                    </InputGroup>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="caption-exposure">Exposure Line</FieldLabel>
+                    <InputGroup>
+                      <InputGroupInput
+                        id="caption-exposure"
+                        value={captionEdits.exposure ?? exifCaption.exposure}
+                        placeholder="Focal length, aperture, shutter speed, ISO"
+                        onChange={(e) => editSelectedCaption({ exposure: e.target.value })}
+                      />
+                      {captionEdits.exposure !== undefined && (
+                        <InputGroupAddon align="inline-end">
+                          <InputGroupButton onClick={() => editSelectedCaption({ exposure: undefined })}>
+                            Reset to EXIF
+                          </InputGroupButton>
+                        </InputGroupAddon>
+                      )}
+                    </InputGroup>
+                  </Field>
+                </>
               )}
               <SizeSlider
                 label="Camera Line size"

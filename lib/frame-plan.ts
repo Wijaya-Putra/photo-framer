@@ -90,10 +90,17 @@ export const MAX_CANVAS_PIXELS = 4096 * 4096;
 /** Clockwise Rotation in degrees, on top of the EXIF orientation. */
 export type Rotation = 0 | 90 | 180 | 270;
 
+/** The user's Caption text for one Photo. A missing line comes from the EXIF data; an empty string leaves the line out. */
+export interface CaptionEdits {
+  camera?: string; // the camera name after "Shot on"
+  exposure?: string; // the whole Exposure Line
+}
+
 export interface PlanInput {
   photo: { width: number; height: number }; // upright from the EXIF orientation, before the Rotation
   rotation?: Rotation;
   exif: Exif;
+  captionEdits?: CaptionEdits;
   settings: FrameSettings;
   outputWidth: OutputWidth;
 }
@@ -127,7 +134,8 @@ function captionColors(frameColor: string) {
   return light > dark ? LIGHT_CAPTION : DARK_CAPTION;
 }
 
-function captionText(exif: Exif, visible: readonly CaptionTag[]) {
+/** The Camera Line (without "Shot on") and Exposure Line text. Edited text wins over the tag selection. */
+export function captionText(exif: Exif, visible: readonly CaptionTag[], edits: CaptionEdits = {}) {
   const shown = CAPTION_TAGS.filter((t) => visible.includes(t) && exif[t]);
   const camera = shown
     .filter((t) => t === "Make" || t === "Model")
@@ -137,7 +145,8 @@ function captionText(exif: Exif, visible: readonly CaptionTag[]) {
     .filter((t) => t !== "Make" && t !== "Model")
     .map((t) => formatTag(t, exif[t]!))
     .join("  ");
-  return { camera, exposure };
+  // Blank edited text leaves its line out, "Shot on" included.
+  return { camera: edits.camera?.trim() ?? camera, exposure: edits.exposure?.trim() ?? exposure };
 }
 
 /** Custom Aspect Ratios must stay in this range. Past it, the canvas gets too tall to render or the Photo area thins to a line. */
@@ -201,7 +210,7 @@ function frameWidthAt(width: number, fraction: number) {
   return Math.min(Math.max(0, Math.round(fraction * width)), Math.floor((width - 1) / 2));
 }
 
-function layout({ photo, rotation = 0, exif, settings }: PlanInput, outputWidth: number): Omit<FramePlan, "reduced"> {
+function layout({ photo, rotation = 0, exif, captionEdits, settings }: PlanInput, outputWidth: number): Omit<FramePlan, "reduced"> {
   const px = (fraction: number) => Math.max(0, Math.round(fraction * outputWidth));
   const width = outputWidth;
   const frameWidth = frameWidthAt(width, settings.frameWidth);
@@ -213,7 +222,7 @@ function layout({ photo, rotation = 0, exif, settings }: PlanInput, outputWidth:
   const photoHeight = Math.max(1, Math.round(photoWidth / ratio));
   const photoRect = { x: frameWidth, y: frameWidth, width: photoWidth, height: photoHeight };
 
-  const text = captionText(exif, settings.visibleTags);
+  const text = captionText(exif, settings.visibleTags, captionEdits);
   // A value the canvas cannot read would leave the Frame black under dark text, so use white.
   const frameColor = /^#[0-9a-f]{6}$/i.test(settings.frameColor) ? settings.frameColor : DEFAULT_SETTINGS.frameColor;
   const colors = captionColors(frameColor);
