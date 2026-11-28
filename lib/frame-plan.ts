@@ -63,15 +63,21 @@ export interface FramePlan {
   width: number;
   height: number;
   frameColor: string;
-  /** The part of the Photo to draw (centred crop), in Photo pixels. */
+  /** The part of the Photo to draw (centred crop), in Photo pixels before the Rotation. */
   source: Rect;
+  /** Clockwise turn to apply to `source` when it is drawn into `photo`. */
+  rotation: Rotation;
   /** Where the Photo goes on the Framed Photo, in output pixels. */
   photo: Rect;
   lines: CaptionLine[];
 }
 
+/** Clockwise Rotation in degrees, on top of the EXIF orientation. */
+export type Rotation = 0 | 90 | 180 | 270;
+
 export interface PlanInput {
-  photo: { width: number; height: number }; // already upright
+  photo: { width: number; height: number }; // upright from the EXIF orientation, before the Rotation
+  rotation?: Rotation;
   exif: Exif;
   settings: FrameSettings;
   outputWidth: number;
@@ -111,7 +117,7 @@ function centredCrop(photo: { width: number; height: number }, ratio: number): R
   return { x: 0, y: (photo.height - height) / 2, width: photo.width, height };
 }
 
-export function planFrame({ photo, exif, settings, outputWidth }: PlanInput): FramePlan {
+export function planFrame({ photo, rotation = 0, exif, settings, outputWidth }: PlanInput): FramePlan {
   const px = (fraction: number) => Math.max(0, Math.round(fraction * outputWidth));
   const width = outputWidth;
   // Keep at least 1 px of Photo, whatever the frameWidth.
@@ -146,7 +152,9 @@ export function planFrame({ photo, exif, settings, outputWidth }: PlanInput): Fr
     width,
     height,
     frameColor: "#ffffff",
-    source: centredCrop(photo, photoWidth / photoHeight),
+    // A quarter turn swaps the Photo's sides. A centred crop stays centred, so only the ratio flips.
+    source: centredCrop(photo, rotation % 180 ? photoHeight / photoWidth : photoWidth / photoHeight),
+    rotation,
     photo: photoRect,
     lines,
   };

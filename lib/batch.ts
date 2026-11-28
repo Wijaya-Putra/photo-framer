@@ -1,4 +1,5 @@
 // Batch rules with no browser APIs. See GLOSSARY.md for Batch and Selected Photo.
+import type { Rotation } from "./frame-plan";
 
 export const MAX_BATCH_SIZE = 20;
 
@@ -17,4 +18,9 @@ export function selectionAfterRemove(ids: readonly string[], removed: string, se
   if (selected !== removed) return selected;
   const index = ids.indexOf(removed);
   return ids[index + 1] ?? ids[index - 1] ?? null;
+}
+
+/** The Batch with only Photo `id` turned 90° right (`by` 90) or left (`by` -90). */
+export function rotatePhoto<T extends { id: string; rotation: Rotation }>(batch: readonly T[], id: string, by: -90 | 90): T[] {
+  return batch.map((p) => (p.id === id ? { ...p, rotation: ((p.rotation + by + 360) % 360) as Rotation } : p));
 }
