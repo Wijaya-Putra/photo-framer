@@ -4,7 +4,6 @@
 import { Button } from "@/components/ui/button";
 import {
   Card,
-  CardAction,
   CardContent,
   CardDescription,
   CardFooter,
@@ -21,82 +20,66 @@ import {
 import {
   Select,
   SelectContent,
-  SelectGroup,
   SelectItem,
-  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { AspectRatio } from "@/components/ui/aspect-ratio";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 
 // Other Imports
-import { useState, ChangeEvent, useEffect } from "react";
+import { useState, ChangeEvent, useEffect, useRef } from "react";
 import ExifReader from "exifreader";
+import {
+  BASE_WIDTH,
+  CAPTION_TAGS,
+  DEFAULT_SETTINGS,
+  type CaptionTag,
+  type Exif,
+  type FrameSettings,
+} from "@/lib/frame-plan";
+import { createRenderer, type Renderer } from "@/lib/renderer";
+import { framedFileName } from "@/lib/download-name";
 
-interface ExifDataEntry {
-  description: string;
-  [key: string]: any;
+const DOWNLOAD_WIDTH = 1080;
+// shortcut: fixed Preview width instead of measuring the screen; fine until the new layout (#3).
+const PREVIEW_WIDTH = 720;
+
+/** A size field in px at the 1080 px base, as a fraction of the output width. Empty or invalid uses the default. */
+function toFraction(px: string, fallback: number): number {
+  return /^\d+$/.test(px) ? Number(px) / BASE_WIDTH : fallback;
 }
 
-interface ExifMetaData {
-  [key: string]: ExifDataEntry;
-}
-
-// Format Metadata
-function getFormattedTag(key: string, description: string): string {
-  if (!description) return "";
-
-  switch (key) {
-    case "DateTimeOriginal":
-    case "DateTime":
-    case "DateTimeDigitized":
-      const [datePart, timePart] = description.split(" ");
-      if (datePart && timePart) {
-        const StandardDate = `${datePart.replace(/:/g, "-")} ${timePart}`;
-        const dateObj = new Date(StandardDate);
-        if (!isNaN(dateObj.getTime())) {
-          return new Intl.DateTimeFormat("en-US", {
-            year: "numeric",
-            month: "2-digit",
-            day: "2-digit",
-            hour: "2-digit",
-          }).format(dateObj);
-        }
-      }
-      return description;
-
-    case "ExposureTime":
-      return `${description}s`;
-
-    case "ISOSpeedRatings":
-      return `ISO${description}`;
-
-    case "ShutterSpeedValue":
-      return `${description}`;
-
-    case "ApertureValue":
-      return `f/${description}`;
-
-    case "FocalLength":
-      return `${description}`;
-
-    default:
-      return description;
+async function readExif(photo: File): Promise<Exif> {
+  try {
+    // EXIF sits in the first 64 KB of a JPEG; reading only the head keeps big Photos off the main thread.
+    // shortcut: other formats can store EXIF later in the file; read the whole file if #8 adds them.
+    const tags = ExifReader.load(await photo.slice(0, 128 * 1024).arrayBuffer());
+    const exif: Exif = {};
+    for (const tag of CAPTION_TAGS) {
+      const description = tags[tag]?.description;
+      if (description) exif[tag] = String(description);
+    }
+    return exif;
+  } catch (error) {
+    // A Photo with no EXIF data still gets a Frame.
+    console.info("No EXIF data found:", error);
+    return {};
   }
 }
 
 export default function Home() {
-  const [pictureURL, setPreviewUrl] = useState<string | null>(null);
-  const [metaData, setExifData] = useState<ExifMetaData | null>(null);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [exif, setExif] = useState<Exif>({});
 
-  // Real Time Pic
-  const [previewBlobUrl, setPreviewBlobUrl] = useState<string | null>(null);
+  // Preview
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isUpdatingPreview, setIsUpdatingPreview] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const rendererRef = useRef<Renderer | null>(null);
+  const latestRequest = useRef(0);
 
-  // Cuztomization
+  // Customization (px at the 1080 px base)
   const [aspectRatio, setAspectRatio] = useState("1:1");
   const [framePadding, setFramePadding] = useState("26");
   const [fontSizeTitle, setFontSizeTitle] = useState("26");
@@ -104,160 +87,97 @@ export default function Home() {
   const [textGap, setTextGap] = useState("52");
   const [textLineHeight, setTextLineHeight] = useState("28");
   const [bottomPadding, setBottomPadding] = useState("28");
+  const [visibleTags, setVisibleTags] = useState<CaptionTag[]>([...CAPTION_TAGS]);
 
-  // Tags that are enabled when image is uploaded
-  const [visibleTags, setVisibleTags] = useState([
-    "Make",
-    "Model",
-    "FocalLength",
-    "FNumber",
-    "ExposureTime",
-    "ISOSpeedRatings",
-  ]);
+  const allValidTags = CAPTION_TAGS.filter((tag) => exif[tag]);
+  const isAllTagsVisible =
+    allValidTags.length > 0 && allValidTags.every((tag) => visibleTags.includes(tag));
 
-  // List of tags that are shown in the checkboxes
-  const allowedTags = [
-    "Make", // Camera brand
-    "Model", // Camera model
-    "FocalLength", // e.g., 50mm
-    "FNumber", // e.g., f/1.8 (Aperture)
-    "ExposureTime", // e.g., 1/200s (Shutter speed)
-    "ISOSpeedRatings", // e.g., ISO 400
-  ];
+  const settings: FrameSettings = {
+    aspectRatio,
+    visibleTags,
+    frameWidth: toFraction(framePadding, DEFAULT_SETTINGS.frameWidth),
+    bottomPadding: toFraction(bottomPadding, DEFAULT_SETTINGS.bottomPadding),
+    cameraFontSize: toFraction(fontSizeTitle, DEFAULT_SETTINGS.cameraFontSize),
+    exposureFontSize: toFraction(fontSizeSetting, DEFAULT_SETTINGS.exposureFontSize),
+    textGap: toFraction(textGap, DEFAULT_SETTINGS.textGap),
+    lineGap: toFraction(textLineHeight, DEFAULT_SETTINGS.lineGap),
+  };
+  const settingsKey = JSON.stringify(settings);
 
-  const allValidTags = metaData
-    ? allowedTags.filter((key) => metaData[key])
-    : [];
-  const isAllTagsVisible = visibleTags.length === allValidTags.length;
+  useEffect(() => {
+    rendererRef.current = createRenderer();
+    return () => rendererRef.current?.terminate();
+  }, []);
 
   // Select All
   const toggleAllTagsVisibility = () => {
-    if (isAllTagsVisible) {
-      setVisibleTags([]);
-    } else {
-      setVisibleTags(allValidTags);
-    }
+    setVisibleTags(isAllTagsVisible ? [] : allValidTags);
   };
 
-  //Toggle Tags
-  const toggleTagVisibility = (tag: string) => {
-    setVisibleTags((prevVisibleTags) => {
-      if (prevVisibleTags.includes(tag)) {
-        return prevVisibleTags.filter((t) => t !== tag);
-      } else {
-        return [...prevVisibleTags, tag];
-      }
+  // Toggle Tags
+  const toggleTagVisibility = (tag: CaptionTag) => {
+    setVisibleTags((prev) =>
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag],
+    );
+  };
+
+  const handleFileUpload = async (event: ChangeEvent<HTMLInputElement>) => {
+    const picked = event.target.files?.[0];
+    if (!picked) return;
+    setPreviewUrl((old) => {
+      if (old) URL.revokeObjectURL(old);
+      return null;
     });
+    setExif(await readExif(picked));
+    setPhoto(picked);
   };
 
-  // Upload image to BE
-  const handleFileUpload = async (
-    event: ChangeEvent<HTMLInputElement>,
-  ): Promise<void> => {
-    const picture = event.target.files?.[0];
-    if (!picture) return;
-
-    setSelectedFile(picture);
-
-    const pictureURL = URL.createObjectURL(picture);
-    setPreviewUrl(pictureURL);
-
-    try {
-      const metaData: ExifMetaData = await ExifReader.load(picture);
-
-      setExifData(metaData);
-    } catch (error) {
-      console.error("No EXIF data found or error reading file:", error);
-      setExifData(null);
-    }
-  };
-
-  // Live Preview from BE
+  // Preview: render in the worker; only the newest request may update the Preview.
   useEffect(() => {
-    if (!selectedFile) return;
+    const renderer = rendererRef.current;
+    if (!photo || !renderer) return;
+    const request = ++latestRequest.current;
+    setIsUpdatingPreview(true);
 
-    const timer = setTimeout(async () => {
-      setIsUpdatingPreview(true);
-
-      try {
-        const makeTag =
-          visibleTags.includes("Make") && metaData && metaData["Make"]
-            ? metaData["Make"].description
-            : "";
-        const modelTag =
-          visibleTags.includes("Model") && metaData && metaData["Model"]
-            ? metaData["Model"].description
-            : "";
-        const makeModelText = `${makeTag} ${modelTag}`.trim();
-
-        const settingsText = allValidTags
-          .filter(
-            (key) =>
-              key !== "Make" && key !== "Model" && visibleTags.includes(key),
-          )
-          .map((key) => {
-            if (!metaData || !metaData[key]) return "";
-            return getFormattedTag(key, metaData[key].description);
-          })
-          .filter(Boolean)
-          .join("  ");
-
-        // Cuztomization
-        const formData = new FormData();
-        formData.append("image", selectedFile as Blob);
-        formData.append("makeModelText", makeModelText);
-        formData.append("settingsText", settingsText);
-        formData.append("aspectRatio", aspectRatio);
-        formData.append("padding", framePadding);
-        formData.append("fontSizeTitle", fontSizeTitle);
-        formData.append("fontSizeSetting", fontSizeSetting);
-        formData.append("textGap", textGap);
-        formData.append("textLineHeight", textLineHeight);
-        formData.append("bottomPadding", bottomPadding);
-
-        // calling API
-        const response = await fetch("/api/generate-frame", {
-          method: "POST",
-          body: formData,
+    renderer
+      .render({ file: photo, exif, settings, outputWidth: PREVIEW_WIDTH })
+      .then((blob) => {
+        if (request !== latestRequest.current) return;
+        setError(null);
+        setPreviewUrl((old) => {
+          if (old) URL.revokeObjectURL(old);
+          return URL.createObjectURL(blob);
         });
+      })
+      .catch((err: Error) => {
+        if (request !== latestRequest.current) return;
+        console.error("Error rendering Preview:", err);
+        setError(`This browser cannot open ${photo.name}.`);
+      })
+      .finally(() => {
+        if (request === latestRequest.current) setIsUpdatingPreview(false);
+      });
+    // settingsKey stands for every value inside settings.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photo, exif, settingsKey]);
 
-        if (response.ok) {
-          const blob = await response.blob();
-
-          // Clean up
-          if (previewBlobUrl) {
-            URL.revokeObjectURL(previewBlobUrl);
-          }
-
-          setPreviewBlobUrl(URL.createObjectURL(blob));
-        }
-      } catch (error) {
-        console.error("Error Updating Preview:", error);
-      } finally {
-        setIsUpdatingPreview(false);
-      }
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [
-    selectedFile,
-    visibleTags,
-    aspectRatio,
-    framePadding,
-    fontSizeTitle,
-    fontSizeSetting,
-    textGap,
-    textLineHeight,
-    bottomPadding,
-    metaData,
-  ]);
-
-  // Download Image
+  // Download: render again at full download width.
   const handleDownload = async () => {
-    if (!previewBlobUrl) return;
-    const link = document.createElement("a");
-    link.download = "framed-image.jpg";
-    link.href = previewBlobUrl;
-    link.click();
+    const renderer = rendererRef.current;
+    if (!photo || !renderer) return;
+    try {
+      const blob = await renderer.render({ file: photo, exif, settings, outputWidth: DOWNLOAD_WIDTH });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.download = framedFileName(photo.name);
+      link.href = url;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+    } catch (err) {
+      console.error("Error rendering download:", err);
+      setError(`Could not make the download for ${photo.name}.`);
+    }
   };
 
   return (
@@ -290,7 +210,7 @@ export default function Home() {
               <Button
                 onClick={handleDownload}
                 className="w-full"
-                disabled={!pictureURL}
+                disabled={!previewUrl}
               >
                 Download Image
               </Button>
@@ -440,18 +360,25 @@ export default function Home() {
           {/* Header */}
           <h2 className="text-lg font-bold">Preview</h2>
 
+          {error && (
+            <p role="alert" className="text-red-700">
+              {error}
+            </p>
+          )}
+
           {/* Frame */}
-          <div className="bg-slate-50 shadow-lg p-4">
+          <div className="relative bg-slate-50 shadow-lg p-4">
             {isUpdatingPreview && (
-              <div className="fixed inset-0 bg-white/50 flex items-center justify-center z-50 font-bold text-zinc-500">
+              <div className="absolute inset-0 bg-white/50 flex items-center justify-center font-bold text-zinc-500">
                 Updating . . .
               </div>
             )}
 
-            {previewBlobUrl ? (
+            {previewUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element -- a local blob URL; next/image adds nothing here
               <img
-                src={previewBlobUrl}
-                alt="True Server Preview"
+                src={previewUrl}
+                alt="Preview of the Framed Photo"
                 className="w-full h-auto object-contain border border-zinc-200 shadow-sm"
               />
             ) : (

@@ -1,0 +1,53 @@
+# Photo Framer
+
+Photo Framer puts a user's photo inside a white border and writes the camera details from the photo's EXIF data under it.
+
+## Language
+
+**Photo**:
+The image that the user uploads.
+_Avoid_: Picture, image file, upload
+
+**Frame**:
+The white border around the Photo.
+_Avoid_: Border, padding (as a noun for the whole border)
+
+**Caption**:
+The text under the Photo. The Caption has up to two lines: the Camera Line and the Exposure Line. A line with no data is left out.
+_Avoid_: Text, metadata text, label
+
+**Camera Line**:
+The first Caption line, "Shot on <Make Model>". "Shot on" is fixed and always comes first. With no camera name, the whole line, "Shot on" included, is left out.
+_Avoid_: Title, make-model text
+
+**Exposure Line**:
+The second Caption line: focal length, aperture, shutter speed and ISO.
+_Avoid_: Settings, settings text, setting line
+
+**Framed Photo**:
+The final output: the Photo, the Frame and the Caption in one image. The Preview and the download are the same Framed Photo.
+_Avoid_: Framed image, output, result
+
+**Aspect Ratio**:
+The width-to-height ratio of the Photo area inside the Frame. The user picks a preset, a custom W:H value, or Original.
+_Avoid_: Ratio, crop, size
+
+**Original**:
+The Aspect Ratio of the Photo itself. With Original, the Photo is not cropped.
+_Avoid_: Native, auto, none
+
+**Rotation**:
+A turn of the Photo in steps of 90°. Rotation starts from the orientation that the camera recorded in the EXIF data.
+_Avoid_: Orientation (that is the camera's EXIF value, not the user's turn)
+
+**Batch**:
+All the Photos that the user loads at the same time. One set of settings applies to every Photo in the Batch.
+_Avoid_: Album, collection, set
+
+**Selected Photo**:
+The one Photo in the Batch that the Preview shows. Rotation and Caption edits apply to the Selected Photo only.
+_Avoid_: Current photo, active image
+
+**Preview**:
+The Framed Photo of the Selected Photo, as the page shows it before the download.
+_Avoid_: Live preview, server preview

@@ -1,0 +1,69 @@
+// Web Worker: decodes the Photo and draws a Frame Plan off the main thread (ADR 0001).
+// No layout or Caption rules here; they all live in the Frame Plan.
+import { planFrame, type FramePlan, type PlanInput } from "./frame-plan";
+
+export type RenderRequest = Omit<PlanInput, "photo"> & { id: number; file: File };
+export type RenderResponse = { id: number; blob: Blob } | { id: number; error: string };
+
+// Structured clone gives a new File object per message, so compare by content identity.
+const fileKey = (f: File) => `${f.name}|${f.size}|${f.lastModified}`;
+
+// shortcut: keeps one decoded Photo (about 4 bytes per pixel) for fast re-renders; revisit for Batches (#8).
+let cached: { key: string; bitmap: ImageBitmap } | null = null;
+
+async function decode(file: File): Promise<ImageBitmap> {
+  const key = fileKey(file);
+  if (cached?.key === key) return cached.bitmap;
+  cached?.bitmap.close();
+  cached = null;
+  // "from-image" applies the EXIF orientation, so the Photo starts upright.
+  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  cached = { key, bitmap };
+  return bitmap;
+}
+
+const font = (bold: boolean, size: number) =>
+  `${bold ? "bold " : ""}${size}px Arial, Helvetica, sans-serif`;
+
+function draw(plan: FramePlan, bitmap: ImageBitmap): OffscreenCanvas {
+  const canvas = new OffscreenCanvas(plan.width, plan.height);
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = plan.frameColor;
+  ctx.fillRect(0, 0, plan.width, plan.height);
+
+  ctx.imageSmoothingQuality = "high";
+  const { source: s, photo: p } = plan;
+  ctx.drawImage(bitmap, s.x, s.y, s.width, s.height, p.x, p.y, p.width, p.height);
+
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  for (const line of plan.lines) {
+    ctx.fillStyle = line.color;
+    ctx.font = font(false, line.fontSize);
+    const prefixWidth = ctx.measureText(line.prefix).width;
+    ctx.font = font(line.bold, line.fontSize);
+    const textWidth = ctx.measureText(line.text).width;
+    const x = (plan.width - prefixWidth - textWidth) / 2;
+
+    ctx.font = font(false, line.fontSize);
+    ctx.fillText(line.prefix, x, line.y);
+    ctx.font = font(line.bold, line.fontSize);
+    ctx.fillText(line.text, x + prefixWidth, line.y);
+  }
+  return canvas;
+}
+
+self.onmessage = async (event: MessageEvent<RenderRequest>) => {
+  const { id, file, ...rest } = event.data;
+  let response: RenderResponse;
+  try {
+    const bitmap = await decode(file);
+    const plan = planFrame({ ...rest, photo: { width: bitmap.width, height: bitmap.height } });
+    // Canvas export writes no EXIF data, so no GPS location leaks.
+    const blob = await draw(plan, bitmap).convertToBlob({ type: "image/jpeg", quality: 0.92 });
+    response = { id, blob };
+  } catch (error) {
+    response = { id, error: error instanceof Error ? error.message : String(error) };
+  }
+  self.postMessage(response);
+};

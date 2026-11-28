@@ -6,12 +6,15 @@ const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
   // Override default ignores of eslint-config-next.
+  // Generated shadcn/ui code is not edited by hand (see README), so it is not linted.
   globalIgnores([
     // Default ignores of eslint-config-next:
     ".next/**",
     "out/**",
     "build/**",
     "next-env.d.ts",
+    "components/ui/**",
+    "hooks/use-mobile.ts",
   ]),
 ]);
 
