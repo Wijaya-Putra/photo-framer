@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { facesForText, fontFacesFor, type FontFaceRule, type FontFaceSource } from "./caption-font";
+import { facesForText, fontFacesFor, type FontFaceRule, type FontFaceSource } from "./font-faces";
 
 // Shaped like the CSSFontFaceRule objects that next/font puts in the page stylesheet.
 const rule = (props: Record<string, string>, href: string | null = "https://app.test/_next/static/css/a.css"): FontFaceRule => ({
