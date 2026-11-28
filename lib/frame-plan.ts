@@ -17,6 +17,7 @@ export type Exif = Partial<Record<CaptionTag, string>>;
 /** Shared settings. Every size is a fraction of the output width. */
 export interface FrameSettings {
   aspectRatio: string; // "W:H", or ORIGINAL for the Aspect Ratio of the Photo itself
+  frameColor: string; // "#rrggbb"
   visibleTags: readonly CaptionTag[];
   frameWidth: number; // width of the Frame at the top, left and right
   bottomPadding: number; // space below the last Caption line
@@ -35,6 +36,7 @@ const atBase = (px: number) => px / BASE_WIDTH;
 
 export const DEFAULT_SETTINGS: FrameSettings = {
   aspectRatio: "1:1",
+  frameColor: "#ffffff",
   visibleTags: CAPTION_TAGS,
   frameWidth: atBase(26),
   bottomPadding: atBase(28),
@@ -100,6 +102,29 @@ function formatTag(tag: CaptionTag, value: string): string {
   if (tag === "ExposureTime") return `${value}s`;
   if (tag === "ISOSpeedRatings") return `ISO${value}`;
   return value;
+}
+
+const DARK_CAPTION = { camera: "#1f2937", exposure: "#3f3f46" };
+const LIGHT_CAPTION = { camera: "#f4f4f5", exposure: "#d4d4d8" };
+
+/** WCAG relative luminance of a "#rrggbb" colour, from 0 (black) to 1 (white). */
+function luminance(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+
+/** The Caption colours with the higher WCAG contrast on the Frame colour. */
+// Both lines change together, so the Camera Line colour decides; the Exposure Line differs from it on only a few greys.
+function captionColors(frameColor: string) {
+  const frame = luminance(frameColor);
+  const dark = contrast(frame, luminance(DARK_CAPTION.camera));
+  const light = contrast(frame, luminance(LIGHT_CAPTION.camera));
+  return light > dark ? LIGHT_CAPTION : DARK_CAPTION;
 }
 
 function captionText(exif: Exif, visible: readonly CaptionTag[]) {
@@ -189,9 +214,12 @@ function layout({ photo, rotation = 0, exif, settings }: PlanInput, outputWidth:
   const photoRect = { x: frameWidth, y: frameWidth, width: photoWidth, height: photoHeight };
 
   const text = captionText(exif, settings.visibleTags);
+  // A value the canvas cannot read would leave the Frame black under dark text, so use white.
+  const frameColor = /^#[0-9a-f]{6}$/i.test(settings.frameColor) ? settings.frameColor : DEFAULT_SETTINGS.frameColor;
+  const colors = captionColors(frameColor);
   const wanted = [
-    { prefix: "Shot on ", text: text.camera, bold: true, size: settings.cameraFontSize, color: "#1f2937" },
-    { prefix: "", text: text.exposure, bold: false, size: settings.exposureFontSize, color: "#3f3f46" },
+    { prefix: "Shot on ", text: text.camera, bold: true, size: settings.cameraFontSize, color: colors.camera },
+    { prefix: "", text: text.exposure, bold: false, size: settings.exposureFontSize, color: colors.exposure },
   ].filter((l) => l.text);
 
   let y = frameWidth + photoHeight;
@@ -211,7 +239,7 @@ function layout({ photo, rotation = 0, exif, settings }: PlanInput, outputWidth:
   return {
     width,
     height,
-    frameColor: "#ffffff",
+    frameColor,
     // A quarter turn swaps the Photo's sides. A centred crop stays centred, so only the ratio flips.
     // Original takes the whole Photo, so the rounding of the Photo area cannot crop a pixel.
     source: original
