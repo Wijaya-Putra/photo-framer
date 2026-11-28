@@ -98,8 +98,14 @@ function draw(plan: FramePlan, bitmap: ImageBitmap, family: string): OffscreenCa
   return canvas;
 }
 
-self.onmessage = async (event: MessageEvent<RenderRequest>) => {
-  const { id, file, fontFaces, ...rest } = event.data;
+// One job at a time: a job that starts during another's await would close the bitmap that job still draws.
+let queue = Promise.resolve();
+self.onmessage = (event: MessageEvent<RenderRequest>) => {
+  queue = queue.then(() => render(event.data));
+};
+
+async function render(request: RenderRequest) {
+  const { id, file, fontFaces, ...rest } = request;
   let response: RenderResponse;
   try {
     const bitmap = await decode(file);
@@ -112,4 +118,4 @@ self.onmessage = async (event: MessageEvent<RenderRequest>) => {
     response = { id, error: error instanceof Error ? error.message : String(error) };
   }
   self.postMessage(response);
-};
+}

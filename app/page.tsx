@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import ExifReader from "exifreader";
-import { Download, RotateCcw, RotateCw, X } from "lucide-react";
+import { zipSync } from "fflate";
+import { Download, FileArchive, RotateCcw, RotateCw, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -36,10 +37,10 @@ import {
   type FrameSettings,
   type Rotation,
 } from "@/lib/frame-plan";
-import { createRenderer, type Renderer } from "@/lib/renderer";
+import { createRenderer, type RenderJob, type Renderer } from "@/lib/renderer";
 import { fontFaceRulesInDocument, fontFacesFor } from "@/lib/caption-font";
 import { CAPTION_FONTS, CAPTION_FONT_ITEMS, type CaptionFont } from "@/app/fonts";
-import { framedFileName } from "@/lib/download-name";
+import { framedFileNames, zipName } from "@/lib/download-name";
 import { cn } from "@/lib/utils";
 import { MAX_BATCH_SIZE, editCaption, fitToBatch, isHeic, rotatePhoto, selectionAfterRemove } from "@/lib/batch";
 
@@ -61,6 +62,19 @@ interface BatchPhoto {
   captionEdits: CaptionEdits;
 }
 const MAX_PREVIEW_WIDTH = 2160;
+const REDUCED_NOTICE = "A bigger Framed Photo is past the canvas limit of this browser.";
+
+/** The per-Photo part of a render job. */
+const photoJob = ({ file, exif, rotation, captionEdits }: BatchPhoto) => ({ file, exif, rotation, captionEdits });
+
+function saveFile(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.download = name;
+  link.href = url;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
 
 const TAG_LABELS: Record<CaptionTag, string> = {
   Make: "Make",
@@ -159,6 +173,9 @@ export default function Home() {
   const [captionFont, setCaptionFont] = useState<CaptionFont>("sans");
   // Set when the canvas limit made the last download smaller than the chosen size.
   const [sizeNotice, setSizeNotice] = useState<string | null>(null);
+  // The Photo the Batch ZIP renders now, or null when no ZIP is on its way.
+  const [zipProgress, setZipProgress] = useState<{ current: number; total: number } | null>(null);
+  const cancelZip = useRef(false);
   const [previewWidth, setPreviewWidth] = useState(1080);
   const previewColumn = useRef<HTMLElement>(null);
   const rendererRef = useRef<Renderer | null>(null);
@@ -259,12 +276,12 @@ export default function Home() {
   useEffect(() => {
     const renderer = rendererRef.current;
     if (!selected || !renderer) return;
-    const { file, exif, rotation, captionEdits } = selected;
+    const { file } = selected;
     const request = ++latestRequest.current;
     setIsUpdatingPreview(true);
 
     renderer
-      .render({ file, exif, rotation, captionEdits, settings, outputWidth: previewWidth, fontFaces: captionFontFaces(captionFont) })
+      .render({ ...photoJob(selected), settings, outputWidth: previewWidth, fontFaces: captionFontFaces(captionFont) })
       .then(({ blob }) => {
         if (request !== latestRequest.current) return;
         setError(null);
@@ -286,36 +303,62 @@ export default function Home() {
   }, [selected, settings, previewWidth, captionFont]);
 
   // Download: render again at full download width.
+  const downloadJob = (p: BatchPhoto): RenderJob => ({
+    ...photoJob(p),
+    settings,
+    outputWidth: downloadWidth === FULL ? FULL : Number(downloadWidth),
+    fontFaces: captionFontFaces(captionFont),
+  });
+
   const handleDownload = async () => {
     const renderer = rendererRef.current;
     if (!selected || !renderer) return;
-    const { file, exif, rotation, captionEdits } = selected;
+    const { file } = selected;
     try {
       setSizeNotice(null);
-      const outputWidth = downloadWidth === FULL ? FULL : Number(downloadWidth);
-      const { blob, width, reduced } = await renderer.render({
-        file,
-        exif,
-        rotation,
-        captionEdits,
-        settings,
-        outputWidth,
-        fontFaces: captionFontFaces(captionFont),
-      });
-      if (reduced) {
-        setSizeNotice(
-          `The download is ${width} px wide, smaller than you chose. A bigger Framed Photo is past the canvas limit of this browser.`,
-        );
-      }
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.download = framedFileName(file.name);
-      link.href = url;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 0);
+      const { blob, width, reduced } = await renderer.render(downloadJob(selected));
+      if (reduced) setSizeNotice(`The download is ${width} px wide, smaller than you chose. ${REDUCED_NOTICE}`);
+      // The same name as inside the Batch ZIP.
+      saveFile(blob, framedFileNames(batch.map((p) => p.file.name))[batch.indexOf(selected)]);
     } catch (err) {
       console.error("Error rendering download:", err);
       setError(`Could not make the download for ${file.name}.`);
+    }
+  };
+
+  // Batch ZIP: one Photo at a time, so only one full-size decode and canvas are in memory.
+  const handleZipDownload = async () => {
+    const renderer = rendererRef.current;
+    if (!renderer || batch.length === 0) return;
+    // The Batch and settings as they are now: changes during the render do not mix into this ZIP.
+    const photos = batch;
+    const jobs = photos.map(downloadJob);
+    const names = framedFileNames(photos.map((p) => p.file.name));
+    const files: Record<string, Uint8Array> = {};
+    let reducedCount = 0;
+    cancelZip.current = false;
+    setSizeNotice(null);
+    let rendering = ""; // the name of the Photo in the worker, for the error message
+    try {
+      for (const [i, job] of jobs.entries()) {
+        rendering = photos[i].file.name;
+        setZipProgress({ current: i + 1, total: photos.length });
+        const { blob, reduced } = await renderer.render(job);
+        // The worker finishes the Photo it has, but nothing more renders and no download starts.
+        if (cancelZip.current) return;
+        files[names[i]] = new Uint8Array(await blob.arrayBuffer());
+        if (reduced) reducedCount++;
+      }
+      rendering = "";
+      // shortcut: the ZIP is built in memory, with a peak of about twice the sum of the JPEGs; stream it with fflate's Zip class if Batches grow past a few hundred MB.
+      // JPEGs do not compress further, so the ZIP only stores them (level 0).
+      saveFile(new Blob([zipSync(files, { level: 0 })], { type: "application/zip" }), zipName(new Date()));
+      if (reducedCount > 0) setSizeNotice(`${reducedCount} photo(s) in the ZIP are smaller than you chose. ${REDUCED_NOTICE}`);
+    } catch (err) {
+      console.error("Error rendering ZIP download:", err);
+      setError(rendering ? `Could not render ${rendering}, so the ZIP download did not start.` : "Could not make the ZIP download.");
+    } finally {
+      setZipProgress(null);
     }
   };
 
@@ -650,9 +693,25 @@ export default function Home() {
                 <AlertDescription role="status">{sizeNotice}</AlertDescription>
               </Alert>
             )}
-            <Button onClick={handleDownload} className="w-full" disabled={!previewUrl}>
-              <Download aria-hidden /> Download
+            <Button onClick={handleDownload} className="w-full" disabled={!previewUrl || zipProgress !== null}>
+              <Download aria-hidden /> {batch.length > 1 ? "Download this photo" : "Download"}
             </Button>
+            {batch.length > 1 &&
+              (zipProgress ? (
+                <div className="flex items-center gap-2">
+                  <Spinner className="size-4 text-muted-foreground" aria-hidden />
+                  <p role="status" className="flex-1 text-sm">
+                    Rendering {zipProgress.current} of {zipProgress.total}
+                  </p>
+                  <Button variant="outline" size="sm" onClick={() => (cancelZip.current = true)}>
+                    Cancel
+                  </Button>
+                </div>
+              ) : (
+                <Button variant="outline" onClick={handleZipDownload} className="w-full" disabled={!previewUrl}>
+                  <FileArchive aria-hidden /> Download all {batch.length} as ZIP
+                </Button>
+              ))}
           </FieldSet>
         </aside>
       </div>
