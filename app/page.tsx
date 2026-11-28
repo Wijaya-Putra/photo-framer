@@ -25,6 +25,7 @@ import { ThemeSwitch } from "@/components/theme-switch";
 import {
   CAPTION_TAGS,
   DEFAULT_SETTINGS,
+  FULL,
   ORIGINAL,
   parseRatio,
   type CaptionTag,
@@ -37,7 +38,12 @@ import { framedFileName } from "@/lib/download-name";
 import { cn } from "@/lib/utils";
 import { MAX_BATCH_SIZE, fitToBatch, isHeic, rotatePhoto, selectionAfterRemove } from "@/lib/batch";
 
-const DOWNLOAD_WIDTH = 1080;
+const DOWNLOAD_WIDTHS = [
+  { value: "1080", label: "1080 px wide" },
+  { value: "2048", label: "2048 px wide" },
+  { value: "4096", label: "4096 px wide" },
+  { value: FULL, label: "Full (the cropped Photo's own pixels)" },
+];
 const THUMBNAIL_WIDTH = 200;
 
 /** A Photo in the Batch. Only the file reference and a small thumbnail stay in memory. */
@@ -133,6 +139,10 @@ export default function Home() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isUpdatingPreview, setIsUpdatingPreview] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A value from DOWNLOAD_WIDTHS, as the Select gives it.
+  const [downloadWidth, setDownloadWidth] = useState("1080");
+  // Set when the canvas limit made the last download smaller than the chosen size.
+  const [sizeNotice, setSizeNotice] = useState<string | null>(null);
   const [previewWidth, setPreviewWidth] = useState(1080);
   const previewColumn = useRef<HTMLElement>(null);
   const rendererRef = useRef<Renderer | null>(null);
@@ -231,9 +241,11 @@ export default function Home() {
 
     renderer
       .render({ file, exif, rotation, settings, outputWidth: previewWidth })
-      .then((blob) => {
+      .then(({ blob }) => {
         if (request !== latestRequest.current) return;
         setError(null);
+        // The Photo or the settings changed, so the last download notice is out of date.
+        setSizeNotice(null);
         setPreviewUrl((old) => {
           if (old) URL.revokeObjectURL(old);
           return URL.createObjectURL(blob);
@@ -255,7 +267,14 @@ export default function Home() {
     if (!selected || !renderer) return;
     const { file, exif, rotation } = selected;
     try {
-      const blob = await renderer.render({ file, exif, rotation, settings, outputWidth: DOWNLOAD_WIDTH });
+      setSizeNotice(null);
+      const outputWidth = downloadWidth === FULL ? FULL : Number(downloadWidth);
+      const { blob, width, reduced } = await renderer.render({ file, exif, rotation, settings, outputWidth });
+      if (reduced) {
+        setSizeNotice(
+          `The download is ${width} px wide, smaller than you chose. A bigger Framed Photo is past the canvas limit of this browser.`,
+        );
+      }
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.download = framedFileName(file.name);
@@ -483,7 +502,33 @@ export default function Home() {
 
           <FieldSet>
             <FieldLegend>Output</FieldLegend>
-            <p className="text-sm text-muted-foreground">JPEG, {DOWNLOAD_WIDTH} px wide, no EXIF data.</p>
+            <Select
+              items={DOWNLOAD_WIDTHS}
+              value={downloadWidth}
+              onValueChange={(size) => {
+                if (size) {
+                  setDownloadWidth(size);
+                  setSizeNotice(null);
+                }
+              }}
+            >
+              <SelectTrigger className="w-full" aria-label="Download Width">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {DOWNLOAD_WIDTHS.map((s) => (
+                  <SelectItem key={s.value} value={s.value}>
+                    {s.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-sm text-muted-foreground">JPEG, no EXIF data.</p>
+            {sizeNotice && (
+              <Alert>
+                <AlertDescription role="status">{sizeNotice}</AlertDescription>
+              </Alert>
+            )}
             <Button onClick={handleDownload} className="w-full" disabled={!previewUrl}>
               <Download aria-hidden /> Download
             </Button>

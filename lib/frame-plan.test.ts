@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS, parseRatio, planFrame, type Exif, type Rotation } from "./frame-plan";
+import {
+  DEFAULT_SETTINGS,
+  FULL,
+  MAX_CANVAS_PIXELS,
+  parseRatio,
+  planFrame,
+  type Exif,
+  type OutputWidth,
+  type Rotation,
+} from "./frame-plan";
 
 // ExifReader descriptions of the README sample Photo.
 const fujiExif: Exif = {
@@ -198,5 +207,43 @@ describe("parseRatio", () => {
     for (const bad of ["", ":", "0:1", "1:0", "a:b", "5", "5:", "-1:2", "1:2:3", "Infinity:1", "1:10000", "10000:1", "1:11"]) {
       expect(parseRatio(bad), bad).toBeNull();
     }
+  });
+});
+
+describe("Download Width", () => {
+  const sized = (outputWidth: OutputWidth, aspectRatio = "1:1", photo = landscape, rotation: Rotation = 0) =>
+    planFrame({ photo, rotation, exif: fujiExif, settings: { ...DEFAULT_SETTINGS, aspectRatio }, outputWidth });
+
+  it("gives each width the right size, with the same look", () => {
+    // 1080 x 1162 at the defaults; other widths keep that shape, as every size is a fraction of the width.
+    for (const width of [1080, 2048, 3000]) {
+      const p = sized(width);
+      expect(p.width).toBe(width);
+      expect(p.height / p.width).toBeCloseTo(1162 / 1080, 2);
+      expect(p.reduced).toBe(false);
+    }
+  });
+
+  it("makes Full as wide as the cropped Photo", () => {
+    // 1:1 of 3000 x 2000 keeps 2000 px across; Original keeps all 3000.
+    const small = { width: 3000, height: 2000 };
+    expect(sized(FULL, "1:1", small).photo.width).toBe(2000);
+    expect(sized(FULL, "original", small).photo.width).toBe(3000);
+    // Turned, the Photo is 2000 x 3000; 3:2 of that is 2000 across.
+    expect(sized(FULL, "3:2", small, 90).photo.width).toBe(2000);
+    // An odd width that the Frame rounding could miss by 1 px.
+    expect(sized(FULL, "original", { width: 3023, height: 2000 }).photo.width).toBe(3023);
+    expect(sized(FULL, "original", small).reduced).toBe(false);
+  });
+
+  it("reduces a size over the canvas limit to fit, and flags it", () => {
+    // A Full 48 MP Photo is about 8400 x 6400, so about 54 million px.
+    const p = sized(FULL, "original", { width: 8064, height: 6048 });
+    expect(p.reduced).toBe(true);
+    expect(p.width * p.height).toBeLessThanOrEqual(MAX_CANVAS_PIXELS);
+    expect(p.width * p.height).toBeGreaterThan(MAX_CANVAS_PIXELS * 0.98);
+    // 4096 x about 4400 at 1:1 is over the limit too; at 3:2 it fits.
+    expect(sized(4096).reduced).toBe(true);
+    expect(sized(4096, "3:2")).toMatchObject({ width: 4096, reduced: false });
   });
 });

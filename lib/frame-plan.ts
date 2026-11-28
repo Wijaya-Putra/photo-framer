@@ -73,7 +73,17 @@ export interface FramePlan {
   /** Where the Photo goes on the Framed Photo, in output pixels. */
   photo: Rect;
   lines: CaptionLine[];
+  /** True when the asked-for size passed MAX_CANVAS_PIXELS, so the plan is smaller than asked. */
+  reduced: boolean;
 }
+
+/** The width of the Framed Photo in px, or FULL for the width of the cropped Photo. */
+export const FULL = "full";
+export type OutputWidth = number | typeof FULL;
+
+/** The largest canvas area iOS Safari draws (about 16.7 million px, any shape). A bigger canvas fails with no error. */
+// shortcut: every browser gets the iOS limit; desktop browsers allow more, so detect the limit per browser if users want bigger Full downloads.
+export const MAX_CANVAS_PIXELS = 4096 * 4096;
 
 /** Clockwise Rotation in degrees, on top of the EXIF orientation. */
 export type Rotation = 0 | 90 | 180 | 270;
@@ -83,7 +93,7 @@ export interface PlanInput {
   rotation?: Rotation;
   exif: Exif;
   settings: FrameSettings;
-  outputWidth: number;
+  outputWidth: OutputWidth;
 }
 
 function formatTag(tag: CaptionTag, value: string): string {
@@ -128,17 +138,52 @@ function centredCrop(photo: { width: number; height: number }, ratio: number): R
   return { x: 0, y: (photo.height - height) / 2, width: photo.width, height };
 }
 
-export function planFrame({ photo, rotation = 0, exif, settings, outputWidth }: PlanInput): FramePlan {
+/** The Photo as it shows after the Rotation. */
+function turnedSize(photo: { width: number; height: number }, rotation: Rotation) {
+  return rotation % 180 ? { width: photo.height, height: photo.width } : photo;
+}
+
+/** The width/height of the Photo area. */
+function photoAreaRatio(photo: { width: number; height: number }, rotation: Rotation, aspectRatio: string) {
+  const turned = turnedSize(photo, rotation);
+  return aspectRatio === ORIGINAL ? turned.width / turned.height : (parseRatio(aspectRatio) ?? 1);
+}
+
+export function planFrame(input: PlanInput): FramePlan {
+  const { photo, rotation = 0, settings, outputWidth } = input;
+  let width = outputWidth;
+  if (width === FULL) {
+    // As wide as the cropped Photo after the Rotation, so the Photo keeps its own pixels.
+    const turned = turnedSize(photo, rotation);
+    const target = Math.round(Math.min(turned.width, turned.height * photoAreaRatio(photo, rotation, settings.aspectRatio)));
+    // Start just above the answer (the 0.1 floor keeps a Frame of half the width or more finite), then step down past rounding.
+    width = Math.ceil(target / Math.max(0.1, 1 - 2 * settings.frameWidth)) + 2;
+    while (width > 1 && width - 2 * frameWidthAt(width, settings.frameWidth) > target) width--;
+  }
+
+  let plan = layout(input, width);
+  const area = plan.width * plan.height;
+  if (area <= MAX_CANVAS_PIXELS) return { ...plan, reduced: false };
+  // The height grows about in step with the width, so scale both by the square root, then step down past rounding.
+  width = Math.floor(width * Math.sqrt(MAX_CANVAS_PIXELS / area));
+  while ((plan = layout(input, width)).width * plan.height > MAX_CANVAS_PIXELS && width > 1) width--;
+  return { ...plan, reduced: true };
+}
+
+/** The Frame width in px at a given output width. */
+function frameWidthAt(width: number, fraction: number) {
+  // Keep at least 1 px of Photo, whatever the fraction.
+  return Math.min(Math.max(0, Math.round(fraction * width)), Math.floor((width - 1) / 2));
+}
+
+function layout({ photo, rotation = 0, exif, settings }: PlanInput, outputWidth: number): Omit<FramePlan, "reduced"> {
   const px = (fraction: number) => Math.max(0, Math.round(fraction * outputWidth));
   const width = outputWidth;
-  // Keep at least 1 px of Photo, whatever the frameWidth.
-  const frameWidth = Math.min(px(settings.frameWidth), Math.floor((width - 1) / 2));
+  const frameWidth = frameWidthAt(width, settings.frameWidth);
 
   const original = settings.aspectRatio === ORIGINAL;
   const turned = rotation % 180 !== 0;
-  const ratio = original
-    ? turned ? photo.height / photo.width : photo.width / photo.height
-    : (parseRatio(settings.aspectRatio) ?? 1);
+  const ratio = photoAreaRatio(photo, rotation, settings.aspectRatio);
   const photoWidth = width - frameWidth * 2;
   const photoHeight = Math.max(1, Math.round(photoWidth / ratio));
   const photoRect = { x: frameWidth, y: frameWidth, width: photoWidth, height: photoHeight };
