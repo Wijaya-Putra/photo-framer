@@ -16,7 +16,7 @@ export type Exif = Partial<Record<CaptionTag, string>>;
 
 /** Shared settings. Every size is a fraction of the output width. */
 export interface FrameSettings {
-  aspectRatio: string; // "W:H"
+  aspectRatio: string; // "W:H", or ORIGINAL for the Aspect Ratio of the Photo itself
   visibleTags: readonly CaptionTag[];
   frameWidth: number; // width of the Frame at the top, left and right
   bottomPadding: number; // space below the last Caption line
@@ -25,6 +25,9 @@ export interface FrameSettings {
   textGap: number; // from the Photo to the first Caption line
   lineGap: number; // from the Camera Line to the Exposure Line
 }
+
+/** The Aspect Ratio value for Original: the Aspect Ratio of the Photo itself, with no crop. */
+export const ORIGINAL = "original";
 
 /** The width the px values below were designed at. */
 export const BASE_WIDTH = 1080;
@@ -102,9 +105,17 @@ function captionText(exif: Exif, visible: readonly CaptionTag[]) {
   return { camera, exposure };
 }
 
-function parseRatio(ratio: string): number | null {
-  const [w, h] = ratio.split(":").map(Number);
-  return w > 0 && h > 0 ? w / h : null;
+/** Custom Aspect Ratios must stay in this range. Past it, the canvas gets too tall to render or the Photo area thins to a line. */
+export const MIN_RATIO = 1 / 10;
+export const MAX_RATIO = 10;
+
+/** The width/height of a "W:H" value, or null when the value is not two positive numbers in the allowed range. */
+export function parseRatio(ratio: string): number | null {
+  const parts = ratio.split(":").map(Number);
+  if (parts.length !== 2) return null;
+  const [w, h] = parts;
+  if (!(w > 0 && h > 0 && Number.isFinite(w) && Number.isFinite(h))) return null;
+  return w / h >= MIN_RATIO && w / h <= MAX_RATIO ? w / h : null;
 }
 
 /** The largest centred part of `photo` with the given width/height ratio. */
@@ -123,7 +134,11 @@ export function planFrame({ photo, rotation = 0, exif, settings, outputWidth }: 
   // Keep at least 1 px of Photo, whatever the frameWidth.
   const frameWidth = Math.min(px(settings.frameWidth), Math.floor((width - 1) / 2));
 
-  const ratio = parseRatio(settings.aspectRatio) ?? 1;
+  const original = settings.aspectRatio === ORIGINAL;
+  const turned = rotation % 180 !== 0;
+  const ratio = original
+    ? turned ? photo.height / photo.width : photo.width / photo.height
+    : (parseRatio(settings.aspectRatio) ?? 1);
   const photoWidth = width - frameWidth * 2;
   const photoHeight = Math.max(1, Math.round(photoWidth / ratio));
   const photoRect = { x: frameWidth, y: frameWidth, width: photoWidth, height: photoHeight };
@@ -153,7 +168,10 @@ export function planFrame({ photo, rotation = 0, exif, settings, outputWidth }: 
     height,
     frameColor: "#ffffff",
     // A quarter turn swaps the Photo's sides. A centred crop stays centred, so only the ratio flips.
-    source: centredCrop(photo, rotation % 180 ? photoHeight / photoWidth : photoWidth / photoHeight),
+    // Original takes the whole Photo, so the rounding of the Photo area cannot crop a pixel.
+    source: original
+      ? { x: 0, y: 0, width: photo.width, height: photo.height }
+      : centredCrop(photo, turned ? photoHeight / photoWidth : photoWidth / photoHeight),
     rotation,
     photo: photoRect,
     lines,

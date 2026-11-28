@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS, planFrame, type Exif, type Rotation } from "./frame-plan";
+import { DEFAULT_SETTINGS, parseRatio, planFrame, type Exif, type Rotation } from "./frame-plan";
 
 // ExifReader descriptions of the README sample Photo.
 const fujiExif: Exif = {
@@ -138,5 +138,65 @@ describe("Rotation", () => {
 
   it("does not change the Frame or the Photo area", () => {
     expect(rotated(90).photo).toEqual(rotated(0).photo);
+  });
+});
+
+describe("Aspect Ratio", () => {
+  const area = (aspectRatio: string, photo = landscape, rotation: Rotation = 0) =>
+    planFrame({ photo, rotation, exif: {}, settings: { ...DEFAULT_SETTINGS, aspectRatio }, outputWidth: 1080 });
+
+  it("gives each preset the right Photo area", () => {
+    // The Photo area is 1028 px wide at the defaults; heights are 1028 * H / W, rounded.
+    const heights: Record<string, number> = {
+      "1:1": 1028, "4:5": 1285, "9:16": 1828, "3:2": 685, "16:9": 578,
+      "2:3": 1542, "3:4": 1371, "4:3": 771, "21:9": 441,
+    };
+    for (const [ratio, height] of Object.entries(heights)) {
+      expect(area(ratio).photo, ratio).toEqual({ x: 26, y: 26, width: 1028, height });
+    }
+  });
+
+  it("works with a custom W:H such as 5:7", () => {
+    expect(area("5:7").photo.height).toBe(1439);
+    // 5:7 of a 6000 x 4000 Photo keeps about 2857 x 4000 from the centre.
+    const { x, y, width, height } = area("5:7").source;
+    expect([y, height]).toEqual([0, 4000]);
+    expect(Math.abs(width - 2857)).toBeLessThan(3);
+    expect(x * 2 + width).toBeCloseTo(6000);
+  });
+
+  it("crops a portrait Photo from the centre with 5:7", () => {
+    // 5:7 of a 3000 x 6000 Photo keeps about 3000 x 4200 from the centre.
+    const { x, y, width, height } = area("5:7", { width: 3000, height: 6000 }).source;
+    expect([x, width]).toEqual([0, 3000]);
+    expect(Math.abs(height - 4200)).toBeLessThan(3);
+    expect(y * 2 + height).toBeCloseTo(6000);
+  });
+
+  it("never crops with Original", () => {
+    for (const photo of [landscape, { width: 3000, height: 4000 }, { width: 1234, height: 567 }]) {
+      for (const r of [0, 90, 180, 270] as const) {
+        expect(area("original", photo, r).source).toEqual({ x: 0, y: 0, ...photo });
+      }
+    }
+  });
+
+  it("gives Original the Photo's own shape, turned with the Rotation", () => {
+    expect(area("original").photo.height).toBe(685); // 1028 * 4000 / 6000
+    expect(area("original", landscape, 90).photo.height).toBe(1542); // 1028 * 6000 / 4000
+  });
+});
+
+describe("parseRatio", () => {
+  it("reads W:H as a width/height ratio", () => {
+    expect(parseRatio("5:7")).toBeCloseTo(5 / 7);
+    expect(parseRatio(" 1.5 : 1 ")).toBe(1.5);
+    expect([parseRatio("1:10"), parseRatio("10:1")]).toEqual([0.1, 10]);
+  });
+
+  it("rejects an empty, zero or non-number value", () => {
+    for (const bad of ["", ":", "0:1", "1:0", "a:b", "5", "5:", "-1:2", "1:2:3", "Infinity:1", "1:10000", "10000:1", "1:11"]) {
+      expect(parseRatio(bad), bad).toBeNull();
+    }
   });
 });
