@@ -8,7 +8,8 @@ export type RenderResponse = { id: number; blob: Blob } | { id: number; error: s
 // Structured clone gives a new File object per message, so compare by content identity.
 const fileKey = (f: File) => `${f.name}|${f.size}|${f.lastModified}`;
 
-// shortcut: keeps one decoded Photo (about 4 bytes per pixel) for fast re-renders; revisit for Batches (#8).
+// Keeps only the Selected Photo decoded (about 4 bytes per pixel), so a Batch costs no more memory than one Photo.
+// shortcut: a click on another thumbnail decodes again; cache two or three if switching feels slow.
 let cached: { key: string; bitmap: ImageBitmap } | null = null;
 
 async function decode(file: File): Promise<ImageBitmap> {

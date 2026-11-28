@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import ExifReader from "exifreader";
-import { Download } from "lucide-react";
+import { Download, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -30,8 +30,19 @@ import {
 } from "@/lib/frame-plan";
 import { createRenderer, type Renderer } from "@/lib/renderer";
 import { framedFileName } from "@/lib/download-name";
+import { cn } from "@/lib/utils";
+import { MAX_BATCH_SIZE, fitToBatch, isHeic, selectionAfterRemove } from "@/lib/batch";
 
 const DOWNLOAD_WIDTH = 1080;
+const THUMBNAIL_WIDTH = 200;
+
+/** A Photo in the Batch. Only the file reference and a small thumbnail stay in memory. */
+interface BatchPhoto {
+  id: string;
+  file: File;
+  exif: Exif;
+  thumbnailUrl: string;
+}
 const MAX_PREVIEW_WIDTH = 2160;
 
 const TAG_LABELS: Record<CaptionTag, string> = {
@@ -69,6 +80,19 @@ async function readExif(photo: File): Promise<Exif> {
   }
 }
 
+// Decodes the Photo once at thumbnail size; a Photo the browser cannot decode throws here.
+async function makeThumbnail(photo: File): Promise<string> {
+  const bitmap = await createImageBitmap(photo, {
+    imageOrientation: "from-image",
+    resizeWidth: THUMBNAIL_WIDTH,
+    resizeQuality: "medium",
+  });
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return URL.createObjectURL(await canvas.convertToBlob({ type: "image/jpeg", quality: 0.8 }));
+}
+
 // Preview render width: the column's width in device pixels, rounded up to a step so small resizes do not re-render.
 const PREVIEW_WIDTH_STEP = 120;
 function previewWidthFor(element: HTMLElement): number {
@@ -77,8 +101,15 @@ function previewWidthFor(element: HTMLElement): number {
 }
 
 export default function Home() {
-  const [photo, setPhoto] = useState<File | null>(null);
-  const [exif, setExif] = useState<Exif>({});
+  const [batch, setBatch] = useState<BatchPhoto[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [notices, setNotices] = useState<string[]>([]);
+  // Counts Photos still on their way into the Batch too, so the limit holds while thumbnails load.
+  const batchSize = useRef(0);
+  const nextId = useRef(0);
+  const selected = batch.find((p) => p.id === selectedId) ?? null;
+  const photo = selected?.file ?? null;
+  const exif = selected?.exif ?? {};
   const [settings, setSettings] = useState<FrameSettings>(DEFAULT_SETTINGS);
   const updateSettings = (change: Partial<FrameSettings>) => setSettings((s) => ({ ...s, ...change }));
 
@@ -117,24 +148,62 @@ export default function Home() {
     updateSettings({ visibleTags: visible.includes(tag) ? visible.filter((t) => t !== tag) : [...visible, tag] });
   };
 
-  const choosePhoto = async (picked: File) => {
-    setPreviewUrl((old) => {
-      if (old) URL.revokeObjectURL(old);
-      return null;
-    });
-    setExif(await readExif(picked));
-    setPhoto(picked);
+  // One Photo at a time, so only one full-size decode is in memory and the page stays responsive.
+  const addPhotos = async (picked: File[]) => {
+    const { accepted, rejectedCount } = fitToBatch(picked, batchSize.current);
+    batchSize.current += accepted.length;
+    const messages: string[] = [];
+    if (rejectedCount > 0) {
+      messages.push(`A Batch holds up to ${MAX_BATCH_SIZE} photos, so ${rejectedCount} photo(s) were not added.`);
+    }
+    setNotices(messages);
+
+    for (const file of accepted) {
+      try {
+        const thumbnailUrl = await makeThumbnail(file);
+        const added: BatchPhoto = { id: String(nextId.current++), file, exif: await readExif(file), thumbnailUrl };
+        setBatch((b) => [...b, added]);
+        setSelectedId((id) => id ?? added.id);
+      } catch (err) {
+        console.error(`Could not decode ${file.name}:`, err);
+        batchSize.current--;
+        messages.push(
+          isHeic(file)
+            ? `This browser cannot open the HEIC photo ${file.name}. Export it as JPEG and add it again.`
+            : `This browser cannot open ${file.name}, so it was skipped.`,
+        );
+        setNotices([...messages]);
+      }
+    }
+  };
+
+  const removePhoto = (removed: BatchPhoto) => {
+    URL.revokeObjectURL(removed.thumbnailUrl);
+    batchSize.current--;
+    setSelectedId((id) => selectionAfterRemove(batch.map((p) => p.id), removed.id, id));
+    setBatch((b) => b.filter((p) => p !== removed));
+    if (batch.length === 1) {
+      // The Batch is empty now: drop the old Preview so the next Batch does not show it.
+      latestRequest.current++;
+      setIsUpdatingPreview(false);
+      setError(null);
+      setPreviewUrl((old) => {
+        if (old) URL.revokeObjectURL(old);
+        return null;
+      });
+    }
   };
 
   // Preview: render in the worker; only the newest request may update the Preview.
   useEffect(() => {
     const renderer = rendererRef.current;
-    if (!photo || !renderer) return;
+    if (!selected || !renderer) return;
+    const { file, exif } = selected;
     const request = ++latestRequest.current;
     setIsUpdatingPreview(true);
 
     renderer
-      .render({ file: photo, exif, settings, outputWidth: previewWidth })
+      .render({ file, exif, settings, outputWidth: previewWidth })
       .then((blob) => {
         if (request !== latestRequest.current) return;
         setError(null);
@@ -146,12 +215,12 @@ export default function Home() {
       .catch((err: Error) => {
         if (request !== latestRequest.current) return;
         console.error("Error rendering Preview:", err);
-        setError(`This browser cannot open ${photo.name}.`);
+        setError(`This browser cannot open ${file.name}.`);
       })
       .finally(() => {
         if (request === latestRequest.current) setIsUpdatingPreview(false);
       });
-  }, [photo, exif, settings, previewWidth]);
+  }, [selected, settings, previewWidth]);
 
   // Download: render again at full download width.
   const handleDownload = async () => {
@@ -181,11 +250,11 @@ export default function Home() {
       <div className="grid flex-1 content-start gap-6 p-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:p-6">
         {/* Preview and thumbnails: first on a phone, wide left column on a desktop */}
         <main ref={previewColumn} className="flex min-w-0 flex-col gap-4">
-          {error && (
-            <Alert variant="destructive">
-              <AlertDescription role="alert">{error}</AlertDescription>
+          {[error, ...notices].filter(Boolean).map((message) => (
+            <Alert variant="destructive" key={message}>
+              <AlertDescription role="alert">{message}</AlertDescription>
             </Alert>
-          )}
+          ))}
 
           {photo ? (
             <>
@@ -205,21 +274,38 @@ export default function Home() {
                 )}
               </figure>
 
-              {/* Thumbnail row: one Photo for now; the Batch (#8) fills it */}
-              <section aria-label="Photos" className="flex gap-3 overflow-x-auto pb-1">
-                {previewUrl && (
-                  // eslint-disable-next-line @next/next/no-img-element -- a local blob URL
-                  <img
-                    src={previewUrl}
-                    alt={photo.name}
-                    className="size-20 shrink-0 rounded-lg border-2 border-ring object-cover"
-                  />
-                )}
-                <PhotoDropZone onPhoto={choosePhoto} compact />
+              {/* Thumbnail row: every Photo in the Batch; a click selects it */}
+              <section aria-label="Photos" className="flex gap-3 overflow-x-auto pt-2 pb-1">
+                {batch.map((p) => (
+                  <div key={p.id} className="relative shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(p.id)}
+                      aria-pressed={p.id === selectedId}
+                      className={cn(
+                        "block size-20 overflow-hidden rounded-lg border-2 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
+                        p.id === selectedId ? "border-ring" : "border-transparent opacity-70 hover:opacity-100",
+                      )}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element -- a local blob URL */}
+                      <img src={p.thumbnailUrl} alt={p.file.name} className="size-full object-cover" />
+                    </button>
+                    <Button
+                      variant="secondary"
+                      size="icon-xs"
+                      onClick={() => removePhoto(p)}
+                      aria-label={`Remove ${p.file.name}`}
+                      className="absolute -top-2 -right-2 rounded-full shadow"
+                    >
+                      <X aria-hidden />
+                    </Button>
+                  </div>
+                ))}
+                <PhotoDropZone onPhotos={addPhotos} compact />
               </section>
             </>
           ) : (
-            <PhotoDropZone onPhoto={choosePhoto} />
+            <PhotoDropZone onPhotos={addPhotos} />
           )}
         </main>
 
