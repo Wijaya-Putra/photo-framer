@@ -339,7 +339,7 @@ export default function Home() {
             onSettingsChange={updateSettings}
             font={font}
             onFontChange={setFont}
-            photo={selected}
+            selectedPhoto={selected}
             onCaptionEdit={editSelectedCaption}
           />
           <Separator />
@@ -359,7 +359,7 @@ export default function Home() {
               setSizeNotice(null);
             }}
             sizeNotice={sizeNotice}
-            batchSize={batch.length}
+            photoCount={batch.length}
             canDownload={previewUrl !== null}
             zipProgress={zipProgress}
             onDownload={handleDownload}

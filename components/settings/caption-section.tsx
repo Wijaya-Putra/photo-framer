@@ -28,7 +28,7 @@ interface CaptionSectionProps {
   font: Font;
   onFontChange: (font: Font) => void;
   /** The Selected Photo, or null when the Batch is empty. */
-  photo: { exif: Exif; captionEdits: CaptionEdits } | null;
+  selectedPhoto: { exif: Exif; captionEdits: CaptionEdits } | null;
   onCaptionEdit: (change: CaptionEdits) => void;
 }
 
@@ -37,11 +37,11 @@ export function CaptionSection({
   onSettingsChange,
   font,
   onFontChange,
-  photo,
+  selectedPhoto,
   onCaptionEdit,
 }: CaptionSectionProps) {
-  const exif = photo?.exif ?? {};
-  const captionEdits = photo?.captionEdits ?? {};
+  const exif = selectedPhoto?.exif ?? {};
+  const captionEdits = selectedPhoto?.captionEdits ?? {};
   const allValidTags = CAPTION_TAGS.filter((tag) => exif[tag]);
   const isAllTagsVisible = allValidTags.length > 0 && allValidTags.every((tag) => settings.visibleTags.includes(tag));
   // The fields show the edited text as typed, else the EXIF text the tags give.
@@ -98,10 +98,10 @@ export function CaptionSection({
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">
-            {photo ? "This photo has no camera data." : "Choose a photo to see its camera data."}
+            {selectedPhoto ? "This photo has no camera data." : "Choose a photo to see its camera data."}
           </p>
         )}
-        {photo && (
+        {selectedPhoto && (
           <>
             <Field>
               <FieldLabel htmlFor="caption-camera">Camera Line</FieldLabel>

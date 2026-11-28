@@ -10,5 +10,5 @@ The app runs on Vercel, where a function request body is limited to about 4.5 MB
 ## Consequences
 
 - Browser canvas size limits now cap the output (iOS Safari allows about 16.7 million pixels per canvas).
-- Caption fonts must load in the browser, not on the server.
+- Fonts must load in the browser, not on the server.
 - Browser rendering can freeze the page or run out of memory, so rendering happens in a Web Worker, the Preview renders at screen size, and full-size renders happen one Photo at a time, only for a download.

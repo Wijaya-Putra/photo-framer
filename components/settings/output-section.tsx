@@ -20,7 +20,7 @@ interface OutputSectionProps {
   onDownloadWidthChange: (downloadWidth: string) => void;
   /** Set when the canvas limit made the last download smaller than the chosen size. */
   sizeNotice: string | null;
-  batchSize: number;
+  photoCount: number;
   /** False until the Preview is ready. */
   canDownload: boolean;
   /** The Photo the Batch ZIP renders now, or null when no ZIP is on its way. */
@@ -34,7 +34,7 @@ export function OutputSection({
   downloadWidth,
   onDownloadWidthChange,
   sizeNotice,
-  batchSize,
+  photoCount,
   canDownload,
   zipProgress,
   onDownload,
@@ -69,9 +69,9 @@ export function OutputSection({
         </Alert>
       )}
       <Button onClick={onDownload} className="w-full" disabled={!canDownload || zipProgress !== null}>
-        <Download aria-hidden /> {batchSize > 1 ? "Download this photo" : "Download"}
+        <Download aria-hidden /> {photoCount > 1 ? "Download this photo" : "Download"}
       </Button>
-      {batchSize > 1 &&
+      {photoCount > 1 &&
         (zipProgress ? (
           <div className="flex items-center gap-2">
             <Spinner className="size-4 text-muted-foreground" aria-hidden />
@@ -84,7 +84,7 @@ export function OutputSection({
           </div>
         ) : (
           <Button variant="outline" onClick={onZipDownload} className="w-full" disabled={!canDownload}>
-            <FileArchive aria-hidden /> Download all {batchSize} as ZIP
+            <FileArchive aria-hidden /> Download all {photoCount} as ZIP
           </Button>
         ))}
     </FieldSet>
