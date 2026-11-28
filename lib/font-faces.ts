@@ -1,4 +1,4 @@
-// The Caption font, from the page to the render worker.
+// The Font, from the page to the render worker.
 // next/font puts @font-face rules in the page stylesheet, but a worker cannot see the page fonts.
 // So the page reads those rules and the worker loads the same files into its own font set.
 
@@ -8,7 +8,7 @@ export interface FontFaceRule {
   parentStyleSheet: { href: string | null } | null;
 }
 
-/** One @font-face of the Caption font, ready for `new FontFace(family, source, descriptors)`. */
+/** One @font-face of the Font, ready for `new FontFace(family, source, descriptors)`. */
 export interface FontFaceSource {
   family: string;
   source: string;

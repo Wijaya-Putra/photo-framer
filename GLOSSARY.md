@@ -8,6 +8,30 @@ Photo Framer puts a user's photo inside a white border and writes the camera det
 The image that the user uploads.
 _Avoid_: Picture, image file, upload
 
+**Layout**:
+The arrangement of the Photo, the Frame and the text on the Framed Photo: Classic (the default) or Postcard. One Layout applies to the whole Batch.
+_Avoid_: Mode, style, template
+
+**Classic**:
+The Layout with the Caption under the Photo.
+_Avoid_: Polaroid, default mode
+
+**Postcard**:
+The Layout with the Location, the Shot Date and the Palette beside the Photo. Postcard has no Caption.
+_Avoid_: Travel mode, location mode
+
+**Location**:
+The city and country where the user took the Photo, such as "Tokyo, Japan". The app finds it from the GPS data on the device; the user can type or change it for each Photo.
+_Avoid_: Place, address, GPS
+
+**Shot Date**:
+The day the user took the Photo, such as "Wednesday, 20 July 2024", from the EXIF data. The user can type or change it for each Photo.
+_Avoid_: Timestamp, date taken
+
+**Palette**:
+The three main colours of the Photo, shown as swatches on a Postcard. Similar colours count as one.
+_Avoid_: Swatches, colour scheme, dominant colours
+
 **Frame**:
 The border around the Photo. The Frame is white by default; the user can pick black or any other colour. The Caption text turns dark or light, whichever reads better on the Frame colour.
 _Avoid_: Border, padding (as a noun for the whole border)
@@ -16,9 +40,9 @@ _Avoid_: Border, padding (as a noun for the whole border)
 The text under the Photo. The Caption has up to two lines: the Camera Line and the Exposure Line. A line with no data is left out.
 _Avoid_: Text, metadata text, label
 
-**Caption Font**:
-The typeface of the Caption: Sans-serif (the default), Serif, Monospace or Script. One Caption Font applies to the whole Batch.
-_Avoid_: Typeface, text style
+**Font**:
+The typeface of all the text on the Framed Photo, in both Layouts. Sans-serif is the default. Some Fonts can also draw Japanese characters. One Font applies to the whole Batch and stays the same when the Layout changes.
+_Avoid_: Caption Font, typeface, text style
 
 **Caption Edits**:
 The user's own text for one Photo's Caption: the camera name after "Shot on", the whole Exposure Line, or both. A line with no edit shows the EXIF text. The tag checkboxes do not change an edited line; "Reset to EXIF" returns it to the EXIF text.

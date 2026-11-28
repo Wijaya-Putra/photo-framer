@@ -1,9 +1,9 @@
 // Web Worker: decodes the Photo and draws a Frame Plan off the main thread (ADR 0001).
 // No layout or Caption rules here; they all live in the Frame Plan.
 import { planFrame, type FramePlan, type PlanInput } from "./frame-plan";
-import { facesForText, type FontFaceSource } from "./caption-font";
+import { facesForText, type FontFaceSource } from "./font-faces";
 
-/** `fontFaces` are the @font-face rules of the Caption font, read from the page (see caption-font.ts). */
+/** `fontFaces` are the @font-face rules of the Font, read from the page (see font-faces.ts). */
 export type RenderRequest = Omit<PlanInput, "photo"> & { id: number; file: File; fontFaces: FontFaceSource[] };
 /** `width` and `reduced` come from the Frame Plan, so the page can say when the canvas limit made the download smaller. */
 export type RenderResult = { blob: Blob; width: number; reduced: boolean };
@@ -36,10 +36,10 @@ const fontLoads = new Map<string, Promise<unknown>>();
  * Loads the faces the Caption text needs, so the first draw never uses a fallback font. Returns the family.
  * A character that no face covers (Japanese in the Script font, say) still draws in the generic sans-serif.
  */
-async function loadCaptionFont(fontFaces: FontFaceSource[], text: string): Promise<string> {
+async function loadFont(fontFaces: FontFaceSource[], text: string): Promise<string> {
   if (!text) return fontFaces[0]?.family ?? "sans-serif";
   // Fail loudly: a Framed Photo in a silent fallback font would not match what the user picked.
-  if (!fontFaces.length) throw new Error("The Caption font is not in the page stylesheet.");
+  if (!fontFaces.length) throw new Error("The Font is not in the page stylesheet.");
   await Promise.all(
     facesForText(fontFaces, text).map((f) => {
       const key = `${f.family}|${f.source}|${f.weight}|${f.style}`;
@@ -111,7 +111,7 @@ async function render(request: RenderRequest) {
     const bitmap = await decode(file);
     const plan = planFrame({ ...rest, photo: { width: bitmap.width, height: bitmap.height } });
     // Canvas export writes no EXIF data, so no GPS location leaks.
-    const family = await loadCaptionFont(fontFaces, plan.lines.map((l) => l.prefix + l.text).join(""));
+    const family = await loadFont(fontFaces, plan.lines.map((l) => l.prefix + l.text).join(""));
     const blob = await draw(plan, bitmap, family).convertToBlob({ type: "image/jpeg", quality: 0.92 });
     response = { id, blob, width: plan.width, reduced: plan.reduced };
   } catch (error) {
