@@ -1,22 +1,15 @@
 "use client";
 
-// UI
+import { useEffect, useRef, useState } from "react";
+import ExifReader from "exifreader";
+import { Download } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import {
-  Field,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Spinner } from "@/components/ui/spinner";
+import { Separator } from "@/components/ui/separator";
+import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import {
   Select,
   SelectContent,
@@ -24,14 +17,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
+import { PhotoDropZone } from "@/components/photo-drop-zone";
+import { SizeSlider } from "@/components/size-slider";
+import { ThemeSwitch } from "@/components/theme-switch";
 
-// Other Imports
-import { useState, ChangeEvent, useEffect, useRef } from "react";
-import ExifReader from "exifreader";
 import {
-  BASE_WIDTH,
   CAPTION_TAGS,
   DEFAULT_SETTINGS,
   type CaptionTag,
@@ -42,13 +32,24 @@ import { createRenderer, type Renderer } from "@/lib/renderer";
 import { framedFileName } from "@/lib/download-name";
 
 const DOWNLOAD_WIDTH = 1080;
-// shortcut: fixed Preview width instead of measuring the screen; fine until the new layout (#3).
-const PREVIEW_WIDTH = 720;
+const MAX_PREVIEW_WIDTH = 2160;
 
-/** A size field in px at the 1080 px base, as a fraction of the output width. Empty or invalid uses the default. */
-function toFraction(px: string, fallback: number): number {
-  return /^\d+$/.test(px) ? Number(px) / BASE_WIDTH : fallback;
-}
+const TAG_LABELS: Record<CaptionTag, string> = {
+  Make: "Make",
+  Model: "Model",
+  FocalLength: "Focal length",
+  FNumber: "Aperture",
+  ExposureTime: "Shutter speed",
+  ISOSpeedRatings: "ISO",
+};
+
+const ASPECT_RATIOS = [
+  { value: "1:1", label: "Square (1:1)" },
+  { value: "4:5", label: "Portrait (4:5)" },
+  { value: "9:16", label: "Story (9:16)" },
+  { value: "3:2", label: "Landscape (3:2)" },
+  { value: "16:9", label: "Widescreen (16:9)" },
+];
 
 async function readExif(photo: File): Promise<Exif> {
   try {
@@ -68,63 +69,55 @@ async function readExif(photo: File): Promise<Exif> {
   }
 }
 
+// Preview render width: the column's width in device pixels, rounded up to a step so small resizes do not re-render.
+const PREVIEW_WIDTH_STEP = 120;
+function previewWidthFor(element: HTMLElement): number {
+  const devicePixels = element.clientWidth * window.devicePixelRatio;
+  return Math.min(MAX_PREVIEW_WIDTH, Math.max(PREVIEW_WIDTH_STEP, Math.ceil(devicePixels / PREVIEW_WIDTH_STEP) * PREVIEW_WIDTH_STEP));
+}
+
 export default function Home() {
   const [photo, setPhoto] = useState<File | null>(null);
   const [exif, setExif] = useState<Exif>({});
+  const [settings, setSettings] = useState<FrameSettings>(DEFAULT_SETTINGS);
+  const updateSettings = (change: Partial<FrameSettings>) => setSettings((s) => ({ ...s, ...change }));
 
   // Preview
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isUpdatingPreview, setIsUpdatingPreview] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [previewWidth, setPreviewWidth] = useState(1080);
+  const previewColumn = useRef<HTMLElement>(null);
   const rendererRef = useRef<Renderer | null>(null);
   const latestRequest = useRef(0);
 
-  // Customization (px at the 1080 px base)
-  const [aspectRatio, setAspectRatio] = useState("1:1");
-  const [framePadding, setFramePadding] = useState("26");
-  const [fontSizeTitle, setFontSizeTitle] = useState("26");
-  const [fontSizeSetting, setFontSizeSetting] = useState("16");
-  const [textGap, setTextGap] = useState("52");
-  const [textLineHeight, setTextLineHeight] = useState("28");
-  const [bottomPadding, setBottomPadding] = useState("28");
-  const [visibleTags, setVisibleTags] = useState<CaptionTag[]>([...CAPTION_TAGS]);
-
   const allValidTags = CAPTION_TAGS.filter((tag) => exif[tag]);
   const isAllTagsVisible =
-    allValidTags.length > 0 && allValidTags.every((tag) => visibleTags.includes(tag));
-
-  const settings: FrameSettings = {
-    aspectRatio,
-    visibleTags,
-    frameWidth: toFraction(framePadding, DEFAULT_SETTINGS.frameWidth),
-    bottomPadding: toFraction(bottomPadding, DEFAULT_SETTINGS.bottomPadding),
-    cameraFontSize: toFraction(fontSizeTitle, DEFAULT_SETTINGS.cameraFontSize),
-    exposureFontSize: toFraction(fontSizeSetting, DEFAULT_SETTINGS.exposureFontSize),
-    textGap: toFraction(textGap, DEFAULT_SETTINGS.textGap),
-    lineGap: toFraction(textLineHeight, DEFAULT_SETTINGS.lineGap),
-  };
-  const settingsKey = JSON.stringify(settings);
+    allValidTags.length > 0 && allValidTags.every((tag) => settings.visibleTags.includes(tag));
 
   useEffect(() => {
     rendererRef.current = createRenderer();
     return () => rendererRef.current?.terminate();
   }, []);
 
-  // Select All
+  useEffect(() => {
+    const column = previewColumn.current;
+    if (!column) return;
+    const observer = new ResizeObserver(() => setPreviewWidth(previewWidthFor(column)));
+    observer.observe(column);
+    return () => observer.disconnect();
+  }, []);
+
   const toggleAllTagsVisibility = () => {
-    setVisibleTags(isAllTagsVisible ? [] : allValidTags);
+    updateSettings({ visibleTags: isAllTagsVisible ? [] : allValidTags });
   };
 
-  // Toggle Tags
   const toggleTagVisibility = (tag: CaptionTag) => {
-    setVisibleTags((prev) =>
-      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag],
-    );
+    const visible = settings.visibleTags;
+    updateSettings({ visibleTags: visible.includes(tag) ? visible.filter((t) => t !== tag) : [...visible, tag] });
   };
 
-  const handleFileUpload = async (event: ChangeEvent<HTMLInputElement>) => {
-    const picked = event.target.files?.[0];
-    if (!picked) return;
+  const choosePhoto = async (picked: File) => {
     setPreviewUrl((old) => {
       if (old) URL.revokeObjectURL(old);
       return null;
@@ -141,7 +134,7 @@ export default function Home() {
     setIsUpdatingPreview(true);
 
     renderer
-      .render({ file: photo, exif, settings, outputWidth: PREVIEW_WIDTH })
+      .render({ file: photo, exif, settings, outputWidth: previewWidth })
       .then((blob) => {
         if (request !== latestRequest.current) return;
         setError(null);
@@ -158,9 +151,7 @@ export default function Home() {
       .finally(() => {
         if (request === latestRequest.current) setIsUpdatingPreview(false);
       });
-    // settingsKey stands for every value inside settings.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [photo, exif, settingsKey]);
+  }, [photo, exif, settings, previewWidth]);
 
   // Download: render again at full download width.
   const handleDownload = async () => {
@@ -181,213 +172,165 @@ export default function Home() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center p-8">
-      <div className="flex flex-row w-full">
-        {/* Left Column : Settings & Upload */}
-        <div className="bg-red-200 w-1/2 p-4 flex flex-col gap-4">
-          {/* Image Upload */}
-          <Card className="w-full ">
-            <CardHeader>
-              <CardTitle>Photo Framer</CardTitle>
-              <CardDescription>
-                Upload a picture to view its EXIF metadata and download it with
-                the selected metadata.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Field>
-                <FieldLabel>Image</FieldLabel>
-                <Input
-                  type="file"
-                  accept="image/*"
-                  onChange={handleFileUpload}
-                  placeholder="Upload Image"
-                />
-                <FieldDescription>Select a picture to upload.</FieldDescription>
-              </Field>
-            </CardContent>
-            <CardFooter>
-              <Button
-                onClick={handleDownload}
-                className="w-full"
-                disabled={!previewUrl}
-              >
-                Download Image
-              </Button>
-            </CardFooter>
-          </Card>
+    <div className="flex min-h-screen flex-col">
+      <header className="flex items-center justify-between gap-4 border-b px-4 py-3 lg:px-6">
+        <h1 className="text-lg font-semibold">Photo Framer</h1>
+        <ThemeSwitch />
+      </header>
 
-          {/* EXIF Metadata */}
-          <Card className="w-full ">
-            <CardHeader>
-              <CardTitle>EXIF Metadata</CardTitle>
-              <CardDescription>
-                Select which EXIF metadata tags to display on the image.
-              </CardDescription>
-            </CardHeader>
-
-            <CardContent>
-              <FieldGroup className=" w-full gap-2 p-4">
-                <Field orientation="horizontal">
-                  <Checkbox
-                    checked={isAllTagsVisible}
-                    onCheckedChange={toggleAllTagsVisibility}
-                  />
-                  <Label>All</Label>
-                </Field>
-
-                {allValidTags.map((key) => {
-                  return (
-                    <Field orientation="horizontal" key={key}>
-                      <Checkbox
-                        checked={visibleTags.includes(key)}
-                        onCheckedChange={() => toggleTagVisibility(key)}
-                      />
-                      <Label>{key}</Label>
-                    </Field>
-                  );
-                })}
-              </FieldGroup>
-            </CardContent>
-          </Card>
-
-          {/* Frame Setting */}
-          <Card className="w-full">
-            <CardHeader>
-              <CardTitle>Frame Setting</CardTitle>
-              <CardDescription>Configure frame setup</CardDescription>
-            </CardHeader>
-
-            <CardContent className="flex flex-col gap-4">
-              <Field>
-                <FieldLabel>Aspect Ratio</FieldLabel>
-                <Select
-                  value={aspectRatio}
-                  onValueChange={(val) => {
-                    if (val) setAspectRatio(val);
-                  }}
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Select padding" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="1:1">Square (1:1)</SelectItem>
-                    <SelectItem value="4:5">Portrait (4:5)</SelectItem>
-                    <SelectItem value="9:16">Story (9:16)</SelectItem>
-                    <SelectItem value="3:2">Landscape (3:2)</SelectItem>
-                    <SelectItem value="16:9">Widescreen (16:9)</SelectItem>
-                  </SelectContent>
-                </Select>
-              </Field>
-
-              <div className="flex grid-cols-2 gap-4">
-                <Field>
-                  <FieldLabel>Top/Left/Right Padding</FieldLabel>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={framePadding}
-                    onChange={(e) => setFramePadding(e.target.value)}
-                    placeholder="Enter Padding . . ."
-                  />
-                </Field>
-
-                <Field>
-                  <FieldLabel>Bottom Padding</FieldLabel>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={bottomPadding}
-                    onChange={(e) => setBottomPadding(e.target.value)}
-                    placeholder="Enter Bottom Padding . . ."
-                  />
-                </Field>
-              </div>
-
-              <div className="flex grid-cols-2 gap-4">
-                <Field>
-                  <FieldLabel>Font Size Title</FieldLabel>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={fontSizeTitle}
-                    onChange={(e) => setFontSizeTitle(e.target.value)}
-                    placeholder="Enter Font Size Title . . ."
-                  />
-                </Field>
-
-                <Field>
-                  <FieldLabel>Font Size Setting</FieldLabel>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={fontSizeSetting}
-                    onChange={(e) => setFontSizeSetting(e.target.value)}
-                    placeholder="Enter Font Size Setting . . ."
-                  />
-                </Field>
-              </div>
-
-              <div className="flex grid-cols-2 gap-4">
-                <Field>
-                  <FieldLabel>Space Below Photo</FieldLabel>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={textGap}
-                    onChange={(e) => setTextGap(e.target.value)}
-                    placeholder="Enter Gap from Text to Image . . ."
-                  />
-                </Field>
-
-                <Field>
-                  <FieldLabel>Space Between Text Lines</FieldLabel>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={textLineHeight}
-                    onChange={(e) => setTextLineHeight(e.target.value)}
-                    placeholder="Enter Text Line Height . . ."
-                  />
-                </Field>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Right Column : Preview */}
-        <div className="bg-yellow-50 w-1/2 p-4 flex flex-col gap-4">
-          {/* Header */}
-          <h2 className="text-lg font-bold">Preview</h2>
-
+      <div className="grid flex-1 content-start gap-6 p-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:p-6">
+        {/* Preview and thumbnails: first on a phone, wide left column on a desktop */}
+        <main ref={previewColumn} className="flex min-w-0 flex-col gap-4">
           {error && (
-            <p role="alert" className="text-red-700">
-              {error}
-            </p>
+            <Alert variant="destructive">
+              <AlertDescription role="alert">{error}</AlertDescription>
+            </Alert>
           )}
 
-          {/* Frame */}
-          <div className="relative bg-slate-50 shadow-lg p-4">
-            {isUpdatingPreview && (
-              <div className="absolute inset-0 bg-white/50 flex items-center justify-center font-bold text-zinc-500">
-                Updating . . .
-              </div>
-            )}
+          {photo ? (
+            <>
+              <figure className="relative flex items-center justify-center rounded-xl bg-muted p-4 lg:p-8">
+                {previewUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- a local blob URL; next/image adds nothing here
+                  <img
+                    src={previewUrl}
+                    alt="Preview of the Framed Photo"
+                    className="h-auto max-h-[75vh] w-auto max-w-full object-contain shadow-lg"
+                  />
+                ) : (
+                  <div className="aspect-square w-full max-w-md" />
+                )}
+                {isUpdatingPreview && (
+                  <Spinner className="absolute top-3 right-3 size-5 text-muted-foreground" aria-label="Updating the Preview" />
+                )}
+              </figure>
 
-            {previewUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element -- a local blob URL; next/image adds nothing here
-              <img
-                src={previewUrl}
-                alt="Preview of the Framed Photo"
-                className="w-full h-auto object-contain border border-zinc-200 shadow-sm"
+              {/* Thumbnail row: one Photo for now; the Batch (#8) fills it */}
+              <section aria-label="Photos" className="flex gap-3 overflow-x-auto pb-1">
+                {previewUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element -- a local blob URL
+                  <img
+                    src={previewUrl}
+                    alt={photo.name}
+                    className="size-20 shrink-0 rounded-lg border-2 border-ring object-cover"
+                  />
+                )}
+                <PhotoDropZone onPhoto={choosePhoto} compact />
+              </section>
+            </>
+          ) : (
+            <PhotoDropZone onPhoto={choosePhoto} />
+          )}
+        </main>
+
+        {/* Settings panel: right on a desktop, after the Preview on a phone */}
+        <aside className="flex flex-col gap-6 rounded-xl border bg-card p-4 text-card-foreground lg:sticky lg:top-6 lg:self-start">
+          <FieldSet>
+            <FieldLegend>Caption</FieldLegend>
+            <FieldGroup className="gap-4">
+              {allValidTags.length > 0 ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <Field orientation="horizontal" className="col-span-2">
+                    <Checkbox id="tag-all" checked={isAllTagsVisible} onCheckedChange={toggleAllTagsVisibility} />
+                    <FieldLabel htmlFor="tag-all">All</FieldLabel>
+                  </Field>
+                  {allValidTags.map((tag) => (
+                    <Field orientation="horizontal" key={tag}>
+                      <Checkbox
+                        id={`tag-${tag}`}
+                        checked={settings.visibleTags.includes(tag)}
+                        onCheckedChange={() => toggleTagVisibility(tag)}
+                      />
+                      <FieldLabel htmlFor={`tag-${tag}`}>{TAG_LABELS[tag]}</FieldLabel>
+                    </Field>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  {photo ? "This photo has no camera data." : "Choose a photo to see its camera data."}
+                </p>
+              )}
+              <SizeSlider
+                label="Camera Line size"
+                value={settings.cameraFontSize}
+                max={0.06}
+                onChange={(cameraFontSize) => updateSettings({ cameraFontSize })}
               />
-            ) : (
-              <p className="text-zinc-400">
-                Upload an image to see the preview.
-              </p>
-            )}
-          </div>
-        </div>
+              <SizeSlider
+                label="Exposure Line size"
+                value={settings.exposureFontSize}
+                max={0.05}
+                onChange={(exposureFontSize) => updateSettings({ exposureFontSize })}
+              />
+              <SizeSlider
+                label="Space between lines"
+                value={settings.lineGap}
+                max={0.1}
+                onChange={(lineGap) => updateSettings({ lineGap })}
+              />
+            </FieldGroup>
+          </FieldSet>
+
+          <Separator />
+
+          <FieldSet>
+            <FieldLegend>Frame</FieldLegend>
+            <FieldGroup className="gap-4">
+              <SizeSlider
+                label="Frame width"
+                value={settings.frameWidth}
+                max={0.1}
+                onChange={(frameWidth) => updateSettings({ frameWidth })}
+              />
+              <SizeSlider
+                label="Space below photo"
+                value={settings.textGap}
+                max={0.15}
+                onChange={(textGap) => updateSettings({ textGap })}
+              />
+              <SizeSlider
+                label="Space below caption"
+                value={settings.bottomPadding}
+                max={0.1}
+                onChange={(bottomPadding) => updateSettings({ bottomPadding })}
+              />
+            </FieldGroup>
+          </FieldSet>
+
+          <Separator />
+
+          <FieldSet>
+            <FieldLegend>Aspect Ratio</FieldLegend>
+            <Select
+              items={ASPECT_RATIOS}
+              value={settings.aspectRatio}
+              onValueChange={(aspectRatio) => {
+                if (aspectRatio) updateSettings({ aspectRatio });
+              }}
+            >
+              <SelectTrigger className="w-full" aria-label="Aspect Ratio">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {ASPECT_RATIOS.map((r) => (
+                  <SelectItem key={r.value} value={r.value}>
+                    {r.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </FieldSet>
+
+          <Separator />
+
+          <FieldSet>
+            <FieldLegend>Output</FieldLegend>
+            <p className="text-sm text-muted-foreground">JPEG, {DOWNLOAD_WIDTH} px wide, no EXIF data.</p>
+            <Button onClick={handleDownload} className="w-full" disabled={!previewUrl}>
+              <Download aria-hidden /> Download
+            </Button>
+          </FieldSet>
+        </aside>
       </div>
     </div>
   );
