@@ -52,7 +52,9 @@ function toFraction(px: string, fallback: number): number {
 
 async function readExif(photo: File): Promise<Exif> {
   try {
-    const tags = await ExifReader.load(photo);
+    // EXIF sits in the first 64 KB of a JPEG; reading only the head keeps big Photos off the main thread.
+    // shortcut: other formats can store EXIF later in the file; read the whole file if #8 adds them.
+    const tags = ExifReader.load(await photo.slice(0, 128 * 1024).arrayBuffer());
     const exif: Exif = {};
     for (const tag of CAPTION_TAGS) {
       const description = tags[tag]?.description;
@@ -94,7 +96,7 @@ export default function Home() {
   const settings: FrameSettings = {
     aspectRatio,
     visibleTags,
-    padding: toFraction(framePadding, DEFAULT_SETTINGS.padding),
+    frameWidth: toFraction(framePadding, DEFAULT_SETTINGS.frameWidth),
     bottomPadding: toFraction(bottomPadding, DEFAULT_SETTINGS.bottomPadding),
     cameraFontSize: toFraction(fontSizeTitle, DEFAULT_SETTINGS.cameraFontSize),
     exposureFontSize: toFraction(fontSizeSetting, DEFAULT_SETTINGS.exposureFontSize),

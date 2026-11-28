@@ -18,7 +18,7 @@ export type Exif = Partial<Record<CaptionTag, string>>;
 export interface FrameSettings {
   aspectRatio: string; // "W:H"
   visibleTags: readonly CaptionTag[];
-  padding: number; // Frame width at the top, left and right
+  frameWidth: number; // width of the Frame at the top, left and right
   bottomPadding: number; // space below the last Caption line
   cameraFontSize: number;
   exposureFontSize: number;
@@ -33,7 +33,7 @@ const atBase = (px: number) => px / BASE_WIDTH;
 export const DEFAULT_SETTINGS: FrameSettings = {
   aspectRatio: "1:1",
   visibleTags: CAPTION_TAGS,
-  padding: atBase(26),
+  frameWidth: atBase(26),
   bottomPadding: atBase(28),
   cameraFontSize: atBase(26),
   exposureFontSize: atBase(16),
@@ -114,13 +114,13 @@ function centredCrop(photo: { width: number; height: number }, ratio: number): R
 export function planFrame({ photo, exif, settings, outputWidth }: PlanInput): FramePlan {
   const px = (fraction: number) => Math.max(0, Math.round(fraction * outputWidth));
   const width = outputWidth;
-  // Keep at least 1 px of Photo, whatever the padding.
-  const padding = Math.min(px(settings.padding), Math.floor((width - 1) / 2));
+  // Keep at least 1 px of Photo, whatever the frameWidth.
+  const frameWidth = Math.min(px(settings.frameWidth), Math.floor((width - 1) / 2));
 
   const ratio = parseRatio(settings.aspectRatio) ?? 1;
-  const photoWidth = width - padding * 2;
+  const photoWidth = width - frameWidth * 2;
   const photoHeight = Math.max(1, Math.round(photoWidth / ratio));
-  const photoRect = { x: padding, y: padding, width: photoWidth, height: photoHeight };
+  const photoRect = { x: frameWidth, y: frameWidth, width: photoWidth, height: photoHeight };
 
   const text = captionText(exif, settings.visibleTags);
   const wanted = [
@@ -128,7 +128,7 @@ export function planFrame({ photo, exif, settings, outputWidth }: PlanInput): Fr
     { prefix: "", text: text.exposure, bold: false, size: settings.exposureFontSize, color: "#3f3f46" },
   ].filter((l) => l.text);
 
-  let y = padding + photoHeight;
+  let y = frameWidth + photoHeight;
   const lines: CaptionLine[] = wanted.map((l, i) => {
     const fontSize = Math.max(1, px(l.size));
     // A gap smaller than the font would let the text overlap the line above it.
@@ -140,7 +140,7 @@ export function planFrame({ photo, exif, settings, outputWidth }: PlanInput): Fr
   // Room below the last baseline for descenders such as "g" and "y".
   const height = last
     ? y + Math.max(px(settings.bottomPadding), Math.ceil(last.fontSize * 0.3))
-    : padding + photoHeight + padding;
+    : frameWidth + photoHeight + frameWidth;
 
   return {
     width,

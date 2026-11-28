@@ -99,8 +99,8 @@ describe("Geometry", () => {
     expect(big.height).toBeGreaterThan(plan(fujiExif).height);
   });
 
-  it("keeps some Photo when the padding is too large", () => {
-    const p = plan(fujiExif, { padding: 0.6 });
+  it("keeps some Photo when the Frame is too wide", () => {
+    const p = plan(fujiExif, { frameWidth: 0.6 });
     expect(p.photo.width).toBeGreaterThan(0);
   });
 });
