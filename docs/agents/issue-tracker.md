@@ -12,6 +12,8 @@ Issues and specs for this repo live as GitHub issues (Wijaya-Putra/photo-framer)
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
 - **Close**: `gh issue close <number> --comment "..."`
 
+- **Branch**: one branch per issue, `feat/<slug>` from `origin/master`, merged through a PR. Before you commit, check that the current branch's PR has not merged (`gh pr list --head <branch> --state all`); if it has, start a new branch.
+
 Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
 
 ## Pull requests as a triage surface

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Runs lint, typecheck and tests before a push. Installed by `npm install` (the "prepare" script).
+npm run check

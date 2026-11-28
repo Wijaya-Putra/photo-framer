@@ -20,6 +20,10 @@ _Avoid_: Text, metadata text, label
 The typeface of the Caption: Sans-serif (the default), Serif, Monospace or Script. One Caption Font applies to the whole Batch.
 _Avoid_: Typeface, text style
 
+**Caption Edits**:
+The user's own text for one Photo's Caption: the camera name after "Shot on", the whole Exposure Line, or both. A line with no edit shows the EXIF text. The tag checkboxes do not change an edited line; "Reset to EXIF" returns it to the EXIF text.
+_Avoid_: Overrides, custom caption, manual text
+
 **Camera Line**:
 The first Caption line, "Shot on <Make Model>". "Shot on" is fixed and always comes first. With no camera name, the whole line, "Shot on" included, is left out.
 _Avoid_: Title, make-model text
@@ -48,8 +52,12 @@ _Avoid_: Orientation (that is the camera's EXIF value, not the user's turn)
 All the Photos that the user loads at the same time. One set of settings applies to every Photo in the Batch.
 _Avoid_: Album, collection, set
 
+**Batch ZIP**:
+One download that holds the Framed Photo of every Photo in the Batch. Each file inside takes the name of its Photo; two Photos with the same name get "-2", "-3" and so on.
+_Avoid_: Archive, bulk download, export
+
 **Selected Photo**:
-The one Photo in the Batch that the Preview shows. Rotation and Caption edits apply to the Selected Photo only.
+The one Photo in the Batch that the Preview shows. Rotation and Caption Edits apply to the Selected Photo only.
 _Avoid_: Current photo, active image
 
 **Preview**:

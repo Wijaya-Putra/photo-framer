@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
+import { ThemeProvider } from "next-themes";
+import { cn } from "@/lib/utils";
 import { notoSansJP, playfairDisplay } from "./fonts";
 import "./globals.css";
-import { cn } from "@/lib/utils";
-import { ThemeProvider } from "next-themes";
 
 export const metadata: Metadata = {
   title: "Photo Framer",
