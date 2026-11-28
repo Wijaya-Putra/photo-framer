@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import ExifReader from "exifreader";
-import { Download, X } from "lucide-react";
+import { Download, RotateCcw, RotateCw, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -27,11 +27,12 @@ import {
   type CaptionTag,
   type Exif,
   type FrameSettings,
+  type Rotation,
 } from "@/lib/frame-plan";
 import { createRenderer, type Renderer } from "@/lib/renderer";
 import { framedFileName } from "@/lib/download-name";
 import { cn } from "@/lib/utils";
-import { MAX_BATCH_SIZE, fitToBatch, isHeic, selectionAfterRemove } from "@/lib/batch";
+import { MAX_BATCH_SIZE, fitToBatch, isHeic, rotatePhoto, selectionAfterRemove } from "@/lib/batch";
 
 const DOWNLOAD_WIDTH = 1080;
 const THUMBNAIL_WIDTH = 200;
@@ -42,6 +43,7 @@ interface BatchPhoto {
   file: File;
   exif: Exif;
   thumbnailUrl: string;
+  rotation: Rotation;
 }
 const MAX_PREVIEW_WIDTH = 2160;
 
@@ -164,7 +166,13 @@ export default function Home() {
     for (const file of accepted) {
       try {
         const thumbnailUrl = await makeThumbnail(file);
-        const added: BatchPhoto = { id: String(nextId.current++), file, exif: await readExif(file), thumbnailUrl };
+        const added: BatchPhoto = {
+          id: String(nextId.current++),
+          file,
+          exif: await readExif(file),
+          thumbnailUrl,
+          rotation: 0,
+        };
         setBatch((b) => [...b, added]);
         setSelectedId((id) => id ?? added.id);
       } catch (err) {
@@ -196,16 +204,20 @@ export default function Home() {
     }
   };
 
+  const rotateSelected = (by: -90 | 90) => {
+    if (selectedId) setBatch((b) => rotatePhoto(b, selectedId, by));
+  };
+
   // Preview: render in the worker; only the newest request may update the Preview.
   useEffect(() => {
     const renderer = rendererRef.current;
     if (!selected || !renderer) return;
-    const { file, exif } = selected;
+    const { file, exif, rotation } = selected;
     const request = ++latestRequest.current;
     setIsUpdatingPreview(true);
 
     renderer
-      .render({ file, exif, settings, outputWidth: previewWidth })
+      .render({ file, exif, rotation, settings, outputWidth: previewWidth })
       .then((blob) => {
         if (request !== latestRequest.current) return;
         setError(null);
@@ -227,9 +239,16 @@ export default function Home() {
   // Download: render again at full download width.
   const handleDownload = async () => {
     const renderer = rendererRef.current;
-    if (!photo || !renderer) return;
+    if (!selected || !renderer) return;
+    const photo = selected.file;
     try {
-      const blob = await renderer.render({ file: photo, exif, settings, outputWidth: DOWNLOAD_WIDTH });
+      const blob = await renderer.render({
+        file: photo,
+        exif,
+        rotation: selected.rotation,
+        settings,
+        outputWidth: DOWNLOAD_WIDTH,
+      });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.download = framedFileName(photo.name);
@@ -276,6 +295,16 @@ export default function Home() {
                 )}
               </figure>
 
+              {/* Rotation of the Selected Photo only */}
+              <div className="flex justify-center gap-2">
+                <Button variant="outline" size="icon" onClick={() => rotateSelected(-90)} aria-label="Rotate left">
+                  <RotateCcw aria-hidden />
+                </Button>
+                <Button variant="outline" size="icon" onClick={() => rotateSelected(90)} aria-label="Rotate right">
+                  <RotateCw aria-hidden />
+                </Button>
+              </div>
+
               {/* Thumbnail row: every Photo in the Batch; a click selects it */}
               <section aria-label="Photos" className="flex gap-3 overflow-x-auto pt-2 pb-1">
                 {batch.map((p) => (
@@ -290,7 +319,12 @@ export default function Home() {
                       )}
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element -- a local blob URL */}
-                      <img src={p.thumbnailUrl} alt={p.file.name} className="size-full object-cover" />
+                      <img
+                        src={p.thumbnailUrl}
+                        alt={p.file.name}
+                        style={{ rotate: `${p.rotation}deg` }}
+                        className="size-full object-cover"
+                      />
                     </button>
                     <Button
                       variant="secondary"

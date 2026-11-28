@@ -33,8 +33,14 @@ function draw(plan: FramePlan, bitmap: ImageBitmap): OffscreenCanvas {
   ctx.fillRect(0, 0, plan.width, plan.height);
 
   ctx.imageSmoothingQuality = "high";
-  const { source: s, photo: p } = plan;
-  ctx.drawImage(bitmap, s.x, s.y, s.width, s.height, p.x, p.y, p.width, p.height);
+  const { source: s, photo: p, rotation } = plan;
+  // Turn about the centre of the Photo area; a quarter turn draws the source with its sides swapped.
+  const [w, h] = rotation % 180 ? [p.height, p.width] : [p.width, p.height];
+  ctx.save();
+  ctx.translate(p.x + p.width / 2, p.y + p.height / 2);
+  ctx.rotate((rotation * Math.PI) / 180);
+  ctx.drawImage(bitmap, s.x, s.y, s.width, s.height, -w / 2, -h / 2, w, h);
+  ctx.restore();
 
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";

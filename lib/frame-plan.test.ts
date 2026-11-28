@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS, planFrame, type Exif } from "./frame-plan";
+import { DEFAULT_SETTINGS, planFrame, type Exif, type Rotation } from "./frame-plan";
 
 // ExifReader descriptions of the README sample Photo.
 const fujiExif: Exif = {
@@ -102,5 +102,41 @@ describe("Geometry", () => {
   it("keeps some Photo when the Frame is too wide", () => {
     const p = plan(fujiExif, { frameWidth: 0.6 });
     expect(p.photo.width).toBeGreaterThan(0);
+  });
+});
+
+describe("Rotation", () => {
+  const rotated = (rotation: Rotation, aspectRatio = "3:2") =>
+    planFrame({
+      photo: landscape,
+      exif: {},
+      settings: { ...DEFAULT_SETTINGS, aspectRatio },
+      outputWidth: 1080,
+      rotation,
+    });
+
+  it("keeps a landscape Photo whole at 0° and 180° with 3:2", () => {
+    for (const r of [0, 180] as const) {
+      // The Photo area is rounded to whole px, so the crop is within 2 px of the whole Photo.
+      const { x, width, height } = rotated(r).source;
+      expect([x, width]).toEqual([0, 6000]);
+      expect(Math.abs(height - 4000)).toBeLessThan(3);
+      expect(rotated(r).rotation).toBe(r);
+    }
+  });
+
+  it("swaps width and height at 90° and 270°, then crops to the Aspect Ratio", () => {
+    // Turned, the 6000 x 4000 Photo is 4000 x 6000; 3:2 of that is about 4000 wide x 2667 high.
+    // In the unturned Photo's pixels that is about 2667 wide x 4000 high, centred.
+    for (const r of [90, 270] as const) {
+      const { x, y, width, height } = rotated(r).source;
+      expect([y, height]).toEqual([0, 4000]);
+      expect(Math.abs(width - 2667)).toBeLessThan(2);
+      expect(x * 2 + width).toBeCloseTo(6000);
+    }
+  });
+
+  it("does not change the Frame or the Photo area", () => {
+    expect(rotated(90).photo).toEqual(rotated(0).photo);
   });
 });
