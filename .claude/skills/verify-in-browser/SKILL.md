@@ -10,7 +10,7 @@ The canvas rendering, the Web Worker and the downloads run only in a browser, so
 ## Steps
 
 1. Start the dev server in the background: `npm run dev`. It serves on http://localhost:3000. Wait for "Ready" in its output.
-2. Load the Claude in Chrome tools (read the `claude-in-chrome` skill first) and open http://localhost:3000 in a new tab.
+2. Load the Claude in Chrome tools (read the `claude-in-chrome` skill first) and open http://localhost:3000/frame in a new tab.
 3. Add Photos with the `file_upload` tool on the `input[type=file]` of the drop zone (`components/photo-drop-zone.tsx`). See **Test Photos**. For a Batch, upload the same Photo several times; the copies also test the `-2`, `-3` names.
 4. Check each criterion and record its result with the evidence.
 5. Stop the dev server.

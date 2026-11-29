@@ -129,3 +129,20 @@
     @apply font-sans;
   }
 }
+/* Landing page carousel: the track holds the examples twice, so a move of half its width loops with no jump. */
+@keyframes examples-scroll {
+  to {
+    transform: translateX(-50%);
+  }
+}
+.examples-track {
+  animation: examples-scroll 60s linear infinite;
+}
+.examples-track:hover {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .examples-track {
+    animation: none;
+  }
+}
