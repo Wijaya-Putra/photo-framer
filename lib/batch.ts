@@ -29,3 +29,14 @@ export function rotatePhoto<T extends { id: string; rotation: Rotation }>(batch:
 export function editCaption<T extends { id: string; captionEdits: CaptionEdits }>(batch: readonly T[], id: string, change: CaptionEdits): T[] {
   return batch.map((p) => (p.id === id ? { ...p, captionEdits: { ...p.captionEdits, ...change } } : p));
 }
+
+/** The user's Location and Shot Date for one Postcard. A missing one comes from the EXIF data; typed text shows as typed. */
+export interface PostcardEdits {
+  location?: string;
+  shotDate?: string;
+}
+
+/** The Batch with only Photo `id`'s Location or Shot Date changed. */
+export function editPostcard<T extends { id: string; postcardEdits: PostcardEdits }>(batch: readonly T[], id: string, change: PostcardEdits): T[] {
+  return batch.map((p) => (p.id === id ? { ...p, postcardEdits: { ...p.postcardEdits, ...change } } : p));
+}

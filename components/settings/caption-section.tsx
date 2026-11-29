@@ -1,9 +1,9 @@
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SizeSlider } from "@/components/size-slider";
-import { FONTS, FONT_ITEMS, type Font } from "@/app/fonts";
+import { FontSelect } from "@/components/settings/font-select";
+import type { Font } from "@/app/fonts";
 import {
   CAPTION_TAGS,
   captionText,
@@ -61,24 +61,7 @@ export function CaptionSection({
     <FieldSet>
       <FieldLegend>Caption</FieldLegend>
       <FieldGroup className="gap-4">
-        <Select
-          items={FONT_ITEMS}
-          value={font}
-          onValueChange={(value) => {
-            if (value) onFontChange(value as Font);
-          }}
-        >
-          <SelectTrigger className="w-full" aria-label="Font">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {FONT_ITEMS.map((item) => (
-              <SelectItem key={item.value} value={item.value} className={FONTS[item.value].font.className}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <FontSelect font={font} onFontChange={onFontChange} />
         {allValidTags.length > 0 ? (
           <div className="grid grid-cols-2 gap-2">
             <Field orientation="horizontal" className="col-span-2">

@@ -52,18 +52,23 @@ export function FrameSection({ settings, onSettingsChange }: FrameSectionProps) 
           max={0.1}
           onChange={(frameWidth) => onSettingsChange({ frameWidth })}
         />
-        <SizeSlider
-          label="Space below photo"
-          value={settings.textGap}
-          max={0.15}
-          onChange={(textGap) => onSettingsChange({ textGap })}
-        />
-        <SizeSlider
-          label="Space below caption"
-          value={settings.bottomPadding}
-          max={0.1}
-          onChange={(bottomPadding) => onSettingsChange({ bottomPadding })}
-        />
+        {/* Postcard has no Caption, so it has no Caption spaces. */}
+        {settings.layout === "classic" && (
+          <>
+            <SizeSlider
+              label="Space below photo"
+              value={settings.textGap}
+              max={0.15}
+              onChange={(textGap) => onSettingsChange({ textGap })}
+            />
+            <SizeSlider
+              label="Space below caption"
+              value={settings.bottomPadding}
+              max={0.1}
+              onChange={(bottomPadding) => onSettingsChange({ bottomPadding })}
+            />
+          </>
+        )}
       </FieldGroup>
     </FieldSet>
   );

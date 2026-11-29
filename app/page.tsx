@@ -14,6 +14,8 @@ import { CaptionSection } from "@/components/settings/caption-section";
 import { FrameSection } from "@/components/settings/frame-section";
 import { AspectRatioSection } from "@/components/settings/aspect-ratio-section";
 import { OutputSection } from "@/components/settings/output-section";
+import { LayoutSwitch } from "@/components/settings/layout-switch";
+import { PostcardSection } from "@/components/settings/postcard-section";
 
 import {
   DEFAULT_SETTINGS,
@@ -28,8 +30,18 @@ import { fontFaceRulesInDocument, fontFacesFor } from "@/lib/font-faces";
 import { makeThumbnail, readExif, saveFile } from "@/lib/photo-files";
 import { FONTS, type Font } from "@/app/fonts";
 import { framedFileNames, zipName } from "@/lib/download-name";
+import { loadCities, postcardText, type Cities, type Gps } from "@/lib/location";
 import { cn } from "@/lib/utils";
-import { MAX_BATCH_SIZE, editCaption, fitToBatch, isHeic, rotatePhoto, selectionAfterRemove } from "@/lib/batch";
+import {
+  MAX_BATCH_SIZE,
+  editCaption,
+  editPostcard,
+  fitToBatch,
+  isHeic,
+  rotatePhoto,
+  selectionAfterRemove,
+  type PostcardEdits,
+} from "@/lib/batch";
 
 /** A Photo in the Batch. Only the file reference and a small thumbnail stay in memory. */
 interface BatchPhoto {
@@ -39,12 +51,21 @@ interface BatchPhoto {
   thumbnailUrl: string;
   rotation: Rotation;
   captionEdits: CaptionEdits;
+  gps: Gps | null;
+  shotDate: string; // from the EXIF data
+  postcardEdits: PostcardEdits;
 }
 const MAX_PREVIEW_WIDTH = 2160;
 const REDUCED_NOTICE = "A bigger Framed Photo is past the canvas limit of this browser.";
 
 /** The per-Photo part of a render job. */
-const photoJob = ({ file, exif, rotation, captionEdits }: BatchPhoto) => ({ file, exif, rotation, captionEdits });
+const photoJob = (p: BatchPhoto, cities: Cities | null) => ({
+  file: p.file,
+  exif: p.exif,
+  rotation: p.rotation,
+  captionEdits: p.captionEdits,
+  postcardText: postcardText(p, cities),
+});
 
 /** The @font-face rules of a Font, for the render worker. Browser only. */
 const fontFacesOf = (font: Font) => fontFacesFor(FONTS[font].font.style.fontFamily, fontFaceRulesInDocument());
@@ -67,6 +88,9 @@ export default function Home() {
   const photo = selected?.file ?? null;
   const [settings, setSettings] = useState<FrameSettings>(DEFAULT_SETTINGS);
   const updateSettings = (change: Partial<FrameSettings>) => setSettings((s) => ({ ...s, ...change }));
+  const isPostcard = settings.layout === "postcard";
+  // The city list for the Location (ADR 0002): it loads only for Postcard.
+  const [cities, setCities] = useState<Cities | null>(null);
   // The text in the custom W:H field, or null when a preset is picked.
   const [customRatio, setCustomRatio] = useState<string | null>(null);
 
@@ -97,6 +121,14 @@ export default function Home() {
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    if (!isPostcard || cities) return;
+    loadCities().then(setCities, (err) => {
+      console.error("Error loading the city list:", err);
+      setNotices((n) => [...n, "The city list did not load, so type the Location for each photo."]);
+    });
+  }, [isPostcard, cities]);
+
   // One Photo at a time, so only one full-size decode is in memory and the page stays responsive.
   const addPhotos = async (picked: File[]) => {
     const { accepted, rejectedCount } = fitToBatch(picked, batchSize.current);
@@ -114,10 +146,11 @@ export default function Home() {
         const added: BatchPhoto = {
           id: String(nextId.current++),
           file,
-          exif: await readExif(file),
+          ...(await readExif(file)),
           thumbnailUrl,
           rotation: 0,
           captionEdits: {},
+          postcardEdits: {},
         };
         setBatch((b) => [...b, added]);
         setSelectedId((id) => id ?? added.id);
@@ -158,6 +191,10 @@ export default function Home() {
     if (selectedId) setBatch((b) => editCaption(b, selectedId, change));
   };
 
+  const editSelectedPostcard = (change: PostcardEdits) => {
+    if (selectedId) setBatch((b) => editPostcard(b, selectedId, change));
+  };
+
   // Preview: render in the worker; only the newest request may update the Preview.
   useEffect(() => {
     const renderer = rendererRef.current;
@@ -167,7 +204,7 @@ export default function Home() {
     setIsUpdatingPreview(true);
 
     renderer
-      .render({ ...photoJob(selected), settings, outputWidth: previewWidth, fontFaces: fontFacesOf(font) })
+      .render({ ...photoJob(selected, cities), settings, outputWidth: previewWidth, fontFaces: fontFacesOf(font) })
       .then(({ blob }) => {
         if (request !== latestRequest.current) return;
         setError(null);
@@ -186,11 +223,15 @@ export default function Home() {
       .finally(() => {
         if (request === latestRequest.current) setIsUpdatingPreview(false);
       });
-  }, [selected, settings, previewWidth, font]);
+  }, [selected, settings, previewWidth, font, cities]);
+
+  // A download right after the switch to Postcard waits for the city list, so the Location is not left out.
+  // A failed load already shows a notice; the download then goes on with the typed Locations only.
+  const citiesForDownload = async () => (isPostcard ? (cities ?? (await loadCities().catch(() => null))) : null);
 
   // Download: render again at full download width.
-  const downloadJob = (p: BatchPhoto): RenderJob => ({
-    ...photoJob(p),
+  const downloadJob = (p: BatchPhoto, list: Cities | null): RenderJob => ({
+    ...photoJob(p, list),
     settings,
     outputWidth: downloadWidth === FULL ? FULL : Number(downloadWidth),
     fontFaces: fontFacesOf(font),
@@ -202,7 +243,7 @@ export default function Home() {
     const { file } = selected;
     try {
       setSizeNotice(null);
-      const { blob, width, reduced } = await renderer.render(downloadJob(selected));
+      const { blob, width, reduced } = await renderer.render(downloadJob(selected, await citiesForDownload()));
       if (reduced) setSizeNotice(`The download is ${width} px wide, smaller than you chose. ${REDUCED_NOTICE}`);
       // The same name as inside the Batch ZIP.
       saveFile(blob, framedFileNames(batch.map((p) => p.file.name))[batch.indexOf(selected)]);
@@ -218,7 +259,8 @@ export default function Home() {
     if (!renderer || batch.length === 0) return;
     // The Batch and settings as they are now: changes during the render do not mix into this ZIP.
     const photos = batch;
-    const jobs = photos.map(downloadJob);
+    const list = await citiesForDownload();
+    const jobs = photos.map((p) => downloadJob(p, list));
     const names = framedFileNames(photos.map((p) => p.file.name));
     const files: Record<string, Uint8Array> = {};
     let reducedCount = 0;
@@ -334,14 +376,26 @@ export default function Home() {
 
         {/* Settings panel: right on a desktop, after the Preview on a phone */}
         <aside className="flex flex-col gap-6 rounded-xl border bg-card p-4 text-card-foreground lg:sticky lg:top-6 lg:self-start">
-          <CaptionSection
-            settings={settings}
-            onSettingsChange={updateSettings}
-            font={font}
-            onFontChange={setFont}
-            selectedPhoto={selected}
-            onCaptionEdit={editSelectedCaption}
-          />
+          <LayoutSwitch layout={settings.layout} onLayoutChange={(layout) => updateSettings({ layout })} />
+          {isPostcard ? (
+            <PostcardSection
+              settings={settings}
+              onSettingsChange={updateSettings}
+              font={font}
+              onFontChange={setFont}
+              postcardText={selected && postcardText(selected, cities)}
+              onPostcardEdit={editSelectedPostcard}
+            />
+          ) : (
+            <CaptionSection
+              settings={settings}
+              onSettingsChange={updateSettings}
+              font={font}
+              onFontChange={setFont}
+              selectedPhoto={selected}
+              onCaptionEdit={editSelectedCaption}
+            />
+          )}
           <Separator />
           <FrameSection settings={settings} onSettingsChange={updateSettings} />
           <Separator />
@@ -368,6 +422,18 @@ export default function Home() {
           />
         </aside>
       </div>
+
+      <footer className="px-4 pb-4 text-xs text-muted-foreground lg:px-6">
+        Location names from{" "}
+        <a href="https://www.geonames.org" className="underline underline-offset-2">
+          GeoNames
+        </a>
+        , under{" "}
+        <a href="https://creativecommons.org/licenses/by/4.0/" className="underline underline-offset-2">
+          CC BY 4.0
+        </a>
+        .
+      </footer>
     </div>
   );
 }

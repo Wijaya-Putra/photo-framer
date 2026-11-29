@@ -312,3 +312,104 @@ describe("Frame colour", () => {
     expect(textColors("#0000ff")).toEqual(LIGHT);
   });
 });
+
+describe("Postcard", () => {
+  const postcard = (
+    postcardText = { location: "Tokyo, Japan", shotDate: "Saturday, 20 July 2024" },
+    { colors = ["#ff0000", "#00ff00", "#0000ff"], outputWidth = 1080 as OutputWidth, photo = landscape } = {},
+  ) =>
+    planFrame({
+      photo,
+      exif: fujiExif,
+      postcardText,
+      palette: colors,
+      settings: { ...DEFAULT_SETTINGS, layout: "postcard" },
+      outputWidth,
+    });
+
+  it("has a text column of about 40% of the Photo width on the right", () => {
+    const p = postcard();
+    const frame = p.photo.x;
+    const column = p.width - p.photo.width - 3 * frame;
+    expect(Math.abs(column - 0.4 * p.photo.width)).toBeLessThanOrEqual(1);
+  });
+
+  it("has the same Frame width on every side of the Photo", () => {
+    const p = postcard();
+    const frame = p.photo.x;
+    expect(frame).toBe(26);
+    expect(p.photo.y).toBe(frame);
+    expect(p.height - (p.photo.y + p.photo.height)).toBe(frame);
+    // The Location and the Palette end at the right Frame.
+    expect(p.verticalLines[0].x).toBe(p.width - frame);
+    const last = p.swatches.at(-1)!;
+    expect(last.x + last.size).toBe(p.width - frame);
+  });
+
+  it("uses the Aspect Ratio for the Photo area", () => {
+    const p = postcard();
+    expect(p.photo.height).toBe(p.photo.width); // 1:1 at the defaults
+  });
+
+  it("puts the Palette bottom in line with the Photo bottom, the largest colour on the left", () => {
+    const p = postcard();
+    expect(p.swatches.map((s) => s.color)).toEqual(["#ff0000", "#00ff00", "#0000ff"]);
+    for (const s of p.swatches) expect(s.y + s.size).toBe(p.photo.y + p.photo.height);
+    expect(p.swatches[0].x).toBeLessThan(p.swatches[1].x);
+  });
+
+  it("turns the text: the Location large and bold at the outer edge, the Shot Date small next to it", () => {
+    const [location, shotDate] = postcard().verticalLines;
+    expect([location.text, location.bold, location.fontSize]).toEqual(["Tokyo, Japan", true, 40]);
+    expect([shotDate.text, shotDate.bold, shotDate.fontSize]).toEqual(["Saturday, 20 July 2024", false, 18]);
+    expect(shotDate.x).toBeLessThan(location.x - location.fontSize);
+    // Both read from the top of the Photo, and stop before the Palette.
+    expect([location.y, shotDate.y]).toEqual([26, 26]);
+    const p = postcard();
+    expect(location.y + location.maxLength).toBeLessThan(p.swatches[0].y);
+  });
+
+  it("leaves out an empty line", () => {
+    const p = postcard({ location: " ", shotDate: "20 July" });
+    expect(p.verticalLines.map((l) => l.text)).toEqual(["20 July"]);
+    // The Shot Date moves to the outer edge.
+    expect(p.verticalLines[0].x).toBe(p.width - p.photo.x);
+  });
+
+  it("shows only the Photo and the Palette with no Location and no Shot Date", () => {
+    const p = postcard({ location: "", shotDate: "" });
+    expect(p.verticalLines).toEqual([]);
+    expect(p.swatches).toHaveLength(3);
+  });
+
+  it("has no Caption, and Classic has no Postcard text or Palette", () => {
+    expect(postcard().lines).toEqual([]);
+    const classic = plan(fujiExif);
+    expect([classic.verticalLines, classic.swatches]).toEqual([[], []]);
+  });
+
+  it("gives dark text on a white Frame and light text on a black Frame", () => {
+    const colors = (frameColor: string) =>
+      planFrame({
+        photo: landscape,
+        exif: {},
+        postcardText: { location: "Tokyo, Japan", shotDate: "20 July" },
+        settings: { ...DEFAULT_SETTINGS, layout: "postcard", frameColor },
+        outputWidth: 1080,
+      }).verticalLines.map((l) => l.color);
+    expect(colors("#ffffff")).toEqual(["#1f2937", "#3f3f46"]);
+    expect(colors("#000000")).toEqual(["#f4f4f5", "#d4d4d8"]);
+  });
+
+  it("makes Full as wide as the cropped Photo", () => {
+    const p = postcard(undefined, { outputWidth: FULL, photo: { width: 3000, height: 2000 } });
+    expect(p.photo.width).toBe(2000);
+    expect(p.reduced).toBe(false);
+  });
+
+  it("scales every size with the Download Width", () => {
+    const p = postcard(undefined, { outputWidth: 2160 });
+    expect(p.photo.x).toBe(52);
+    expect(p.verticalLines.map((l) => l.fontSize)).toEqual([80, 36]);
+  });
+});
