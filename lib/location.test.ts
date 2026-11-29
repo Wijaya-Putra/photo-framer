@@ -1,19 +1,27 @@
 import { describe, expect, it } from "vitest";
 import { formatShotDate, gpsFromTags, nearestLocation, parseCities, postcardText } from "./location";
 
-// Rows in the public/cities.tsv format, with GeoNames coordinates.
+// Rows in the public/cities.tsv format, with GeoNames coordinates and populations.
 const cities = parseCities(
   [
-    "Tokyo\tJP\t35.6895\t139.6917",
-    "Yokohama\tJP\t35.4472\t139.6425",
-    "Buenos Aires\tAR\t-34.6131\t-58.3772",
-    "Reykjavík\tIS\t64.1355\t-21.8954",
+    "Tokyo\tJP\t35.6895\t139.6917\t9733276",
+    // A ward of Tokyo: GeoNames lists it as a city too.
+    "Chūō\tJP\t35.6706\t139.772\t169179",
+    "Yokohama\tJP\t35.4472\t139.6425\t3574443",
+    "Buenos Aires\tAR\t-34.6131\t-58.3772\t13076300",
+    "Reykjavík\tIS\t64.1355\t-21.8954\t118918",
   ].join("\n"),
 );
 
 describe("Location", () => {
-  it("gives 'Tokyo, Japan' for Tokyo coordinates", () => {
-    expect(nearestLocation(cities, { latitude: 35.68, longitude: 139.76 })).toBe("Tokyo, Japan");
+  it("gives 'Tokyo, Japan' at Tokyo Station, not the ward next to it", () => {
+    // Tokyo Station is about 1 km from the Chūō point and 7 km from the Tokyo point.
+    expect(nearestLocation(cities, { latitude: 35.681, longitude: 139.767 })).toBe("Tokyo, Japan");
+  });
+
+  it("gives the city the Photo is in when a bigger city is near", () => {
+    // Yokohama, about 28 km from Tokyo.
+    expect(nearestLocation(cities, { latitude: 35.45, longitude: 139.64 })).toBe("Yokohama, Japan");
   });
 
   it("gives an empty Location for a point at sea", () => {

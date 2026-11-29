@@ -28,9 +28,10 @@ export interface Cities {
   countries: string[]; // ISO 3166 alpha-2 codes
   latitudes: Float64Array;
   longitudes: Float64Array;
+  populations: Float64Array;
 }
 
-/** Reads public/cities.tsv: "name<TAB>country code<TAB>latitude<TAB>longitude" on each line. */
+/** Reads public/cities.tsv: "name<TAB>country code<TAB>latitude<TAB>longitude<TAB>population" on each line. */
 export function parseCities(tsv: string): Cities {
   const rows = tsv.split("\n").filter(Boolean).map((line) => line.split("\t"));
   return {
@@ -38,6 +39,7 @@ export function parseCities(tsv: string): Cities {
     countries: rows.map((r) => r[1]),
     latitudes: Float64Array.from(rows, (r) => Number(r[2])),
     longitudes: Float64Array.from(rows, (r) => Number(r[3])),
+    populations: Float64Array.from(rows, (r) => Number(r[4]) || 0),
   };
 }
 
@@ -66,13 +68,19 @@ const MAX_DISTANCE_KM = 50;
 const EARTH_RADIUS_KM = 6371;
 const COUNTRY_NAMES = new Intl.DisplayNames(["en"], { type: "region" });
 
-/** "City, Country" for the nearest city less than 50 km away, or "" when there is none. */
+/** About the radius of a city in km, from its population: 16 km for Tokyo, 2 km for one of its wards. */
+const cityRadius = (population: number) => Math.sqrt(population) / 200;
+
+/**
+ * "City, Country" for the nearest city less than 50 km away, or "" when there is none.
+ * The distance is measured to the edge of each city, so a point inside a big city gives that city, not the ward next to it.
+ */
 // shortcut: a scan of every city (about 30,000) per call, under 1 ms; add a grid index if the lookup shows in a profile.
 export function nearestLocation(cities: Cities, gps: Gps): string {
   const rad = Math.PI / 180;
   const lat1 = gps.latitude * rad;
   let best = -1;
-  let bestDistance = Infinity;
+  let bestScore = Infinity;
   for (let i = 0; i < cities.names.length; i++) {
     // Haversine distance.
     const lat2 = cities.latitudes[i] * rad;
@@ -80,9 +88,11 @@ export function nearestLocation(cities: Cities, gps: Gps): string {
     const dLon = (cities.longitudes[i] - gps.longitude) * rad;
     const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
     const distance = 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(h)));
-    if (distance < bestDistance) [best, bestDistance] = [i, distance];
+    if (distance >= MAX_DISTANCE_KM) continue;
+    const score = distance - cityRadius(cities.populations[i]);
+    if (score < bestScore) [best, bestScore] = [i, score];
   }
-  if (best < 0 || bestDistance >= MAX_DISTANCE_KM) return "";
+  if (best < 0) return "";
   const code = cities.countries[best];
   let country = code;
   try {
