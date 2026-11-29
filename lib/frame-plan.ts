@@ -40,7 +40,13 @@ export const ORIGINAL = "original";
 
 /** The width the px values below were designed at. */
 export const BASE_WIDTH = 1080;
-const atBase = (px: number) => px / BASE_WIDTH;
+/** A px size at BASE_WIDTH as a fraction of the output width, so it scales with the Download Width. */
+export const atBase = (px: number) => px / BASE_WIDTH;
+/** The px size at BASE_WIDTH of a fraction of the output width. */
+export const pxAtBase = (fraction: number) => Math.round(fraction * BASE_WIDTH);
+
+/** Text sizes in px at a 1080 px wide Framed Photo, for the size dropdowns. */
+export const TEXT_SIZES = [12, 14, 16, 18, 20, 22, 24, 26, 28, 32, 36, 40];
 
 export const DEFAULT_SETTINGS: FrameSettings = {
   layout: "classic",
