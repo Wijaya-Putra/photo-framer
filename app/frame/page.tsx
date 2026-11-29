@@ -291,8 +291,9 @@ export default function FramePage() {
     }
   };
 
+  // Desktop: the page does not scroll; only the settings panel does. A phone keeps the page scroll.
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-screen flex-col lg:h-screen lg:overflow-hidden">
       <header className="flex items-center justify-between gap-4 border-b px-4 py-3 lg:px-6">
         <h1 className="text-lg font-semibold">
           <Link href="/" className="hover:underline">Photo Framer</Link>
@@ -300,24 +301,24 @@ export default function FramePage() {
         <ThemeSwitch />
       </header>
 
-      <div className="grid flex-1 content-start gap-6 p-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:p-6">
+      <div className="grid flex-1 content-start gap-6 p-4 lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[minmax(0,1fr)] lg:p-6">
         {/* Preview and thumbnails: first on a phone, wide left column on a desktop */}
-        <main ref={previewColumn} className="flex min-w-0 flex-col gap-4">
+        <main ref={previewColumn} className="flex min-w-0 flex-col gap-4 lg:min-h-0">
           {[error, ...notices].filter(Boolean).map((message, i) => (
-            <Alert variant="destructive" key={i}>
+            <Alert variant="destructive" key={i} className="shrink-0">
               <AlertDescription role="alert">{message}</AlertDescription>
             </Alert>
           ))}
 
           {photo ? (
             <>
-              <figure className="relative flex items-center justify-center rounded-xl bg-muted p-4 lg:p-8">
+              <figure className="relative flex items-center justify-center rounded-xl bg-muted p-4 lg:min-h-0 lg:flex-1 lg:p-8">
                 {previewUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element -- a local blob URL; next/image adds nothing here
                   <img
                     src={previewUrl}
                     alt="Preview of the Framed Photo"
-                    className="h-auto max-h-[75vh] w-auto max-w-full object-contain shadow-lg"
+                    className="h-auto max-h-[75vh] w-auto max-w-full object-contain shadow-lg lg:max-h-full"
                   />
                 ) : (
                   <div className="aspect-square w-full max-w-md" />
@@ -328,7 +329,7 @@ export default function FramePage() {
               </figure>
 
               {/* Rotation of the Selected Photo only */}
-              <div className="flex justify-center gap-2">
+              <div className="flex shrink-0 justify-center gap-2">
                 <Button variant="outline" size="icon" onClick={() => rotateSelected(-90)} aria-label="Rotate left">
                   <RotateCcw aria-hidden />
                 </Button>
@@ -338,7 +339,7 @@ export default function FramePage() {
               </div>
 
               {/* Thumbnail row: every Photo in the Batch; a click selects it */}
-              <section aria-label="Photos" className="flex gap-3 overflow-x-auto pt-2 pb-1">
+              <section aria-label="Photos" className="flex shrink-0 gap-3 overflow-x-auto pt-2 pb-1">
                 {batch.map((p) => (
                   <div key={p.id} className="relative shrink-0">
                     <button
@@ -378,7 +379,7 @@ export default function FramePage() {
         </main>
 
         {/* Settings panel: right on a desktop, after the Preview on a phone */}
-        <aside className="flex flex-col gap-6 rounded-xl border bg-card p-4 text-card-foreground lg:sticky lg:top-6 lg:self-start">
+        <aside className="flex flex-col gap-6 rounded-xl border bg-card p-4 text-card-foreground lg:overflow-y-auto lg:[scrollbar-width:none]">
           <LayoutSwitch layout={settings.layout} onLayoutChange={(layout) => updateSettings({ layout })} />
           {isPostcard ? (
             <PostcardSection
