@@ -1,6 +1,7 @@
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { SizeSelect } from "@/components/size-select";
 import { SizeSlider } from "@/components/size-slider";
 import { FontSelect } from "@/components/settings/font-select";
 import type { Font } from "@/app/fonts";
@@ -126,16 +127,14 @@ export function CaptionSection({
             </Field>
           </>
         )}
-        <SizeSlider
+        <SizeSelect
           label="Camera Line size"
           value={settings.cameraFontSize}
-          max={0.06}
           onChange={(cameraFontSize) => onSettingsChange({ cameraFontSize })}
         />
-        <SizeSlider
+        <SizeSelect
           label="Exposure Line size"
           value={settings.exposureFontSize}
-          max={0.05}
           onChange={(exposureFontSize) => onSettingsChange({ exposureFontSize })}
         />
         <SizeSlider

@@ -3,6 +3,9 @@ import {
   DEFAULT_SETTINGS,
   FULL,
   MAX_CANVAS_PIXELS,
+  TEXT_SIZES,
+  atBase,
+  pxAtBase,
   parseRatio,
   planFrame,
   type CaptionEdits,
@@ -411,5 +414,21 @@ describe("Postcard", () => {
     const p = postcard(undefined, { outputWidth: 2160 });
     expect(p.photo.x).toBe(52);
     expect(p.verticalLines.map((l) => l.fontSize)).toEqual([80, 36]);
+  });
+});
+
+describe("text size dropdown items", () => {
+  it("each item maps to the fraction atBase(px) and back to the same px", () => {
+    for (const px of TEXT_SIZES) {
+      expect(atBase(px)).toBe(px / 1080);
+      expect(pxAtBase(atBase(px))).toBe(px);
+    }
+  });
+
+  it("the Caption line defaults are dropdown items: 26 and 16", () => {
+    expect(pxAtBase(DEFAULT_SETTINGS.cameraFontSize)).toBe(26);
+    expect(pxAtBase(DEFAULT_SETTINGS.exposureFontSize)).toBe(16);
+    expect(TEXT_SIZES).toContain(26);
+    expect(TEXT_SIZES).toContain(16);
   });
 });
