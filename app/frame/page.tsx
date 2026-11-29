@@ -57,6 +57,8 @@ interface BatchPhoto {
   postcardEdits: PostcardEdits;
 }
 const MAX_PREVIEW_WIDTH = 2160;
+const DEFAULT_DOWNLOAD_WIDTH = "1080";
+const DEFAULT_FONT: Font = "sans";
 const REDUCED_NOTICE = "A bigger Framed Photo is past the canvas limit of this browser.";
 
 /** The per-Photo part of a render job. */
@@ -99,8 +101,8 @@ export default function FramePage() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isUpdatingPreview, setIsUpdatingPreview] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [downloadWidth, setDownloadWidth] = useState("1080");
-  const [font, setFont] = useState<Font>("sans");
+  const [downloadWidth, setDownloadWidth] = useState(DEFAULT_DOWNLOAD_WIDTH);
+  const [font, setFont] = useState<Font>(DEFAULT_FONT);
   const [sizeNotice, setSizeNotice] = useState<string | null>(null);
   const [zipProgress, setZipProgress] = useState<{ current: number; total: number } | null>(null);
   const cancelZip = useRef(false);
@@ -182,6 +184,15 @@ export default function FramePage() {
         return null;
       });
     }
+  };
+
+  // Reset: every shared setting back to its default; the Batch and per-Photo edits stay. One render, so one Preview update.
+  const resetSettings = () => {
+    setSettings(DEFAULT_SETTINGS);
+    setFont(DEFAULT_FONT);
+    setCustomRatio(null);
+    setDownloadWidth(DEFAULT_DOWNLOAD_WIDTH);
+    setSizeNotice(null);
   };
 
   const rotateSelected = (by: -90 | 90) => {
@@ -424,6 +435,10 @@ export default function FramePage() {
             onZipDownload={handleZipDownload}
             onCancelZip={() => (cancelZip.current = true)}
           />
+          <Separator />
+          <Button variant="outline" onClick={resetSettings}>
+            Reset settings
+          </Button>
         </aside>
       </div>
 
