@@ -107,3 +107,20 @@ export function formatShotDate(dateTimeOriginal: string | undefined): string {
   if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return "";
   return `${WEEKDAYS[date.getUTCDay()]}, ${day} ${MONTHS[month - 1]} ${year}`;
 }
+
+/** The Location and Shot Date a Postcard shows. */
+export interface PostcardText {
+  location: string;
+  shotDate: string;
+}
+
+/** The typed text, else the EXIF data. The Location from the GPS data needs the city list; without it, the Location is empty. */
+export function postcardText(
+  photo: { gps: Gps | null; shotDate: string; postcardEdits: { location?: string; shotDate?: string } },
+  cities: Cities | null,
+): PostcardText {
+  return {
+    location: photo.postcardEdits.location ?? (cities && photo.gps ? nearestLocation(cities, photo.gps) : ""),
+    shotDate: photo.postcardEdits.shotDate ?? photo.shotDate,
+  };
+}

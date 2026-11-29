@@ -9,7 +9,7 @@ function pixels(...parts: [number, [number, number, number]][]): Uint8ClampedArr
 }
 
 describe("Palette", () => {
-  it("gives two swatches for a two-colour image, the largest on the left", () => {
+  it("gives two Palette colours for a Photo of two colours, the largest on the left", () => {
     expect(palette(pixels([400, [0, 0, 255]], [600, [255, 0, 0]]))).toEqual(["#ff0000", "#0000ff"]);
   });
 
@@ -17,7 +17,7 @@ describe("Palette", () => {
     expect(palette(pixels([500, [20, 40, 200]], [500, [26, 46, 208]]))).toHaveLength(1);
   });
 
-  it("gives at most three swatches", () => {
+  it("gives at most three Palette colours", () => {
     const four = pixels([300, [255, 0, 0]], [250, [0, 255, 0]], [250, [0, 0, 255]], [200, [255, 255, 0]]);
     expect(palette(four)).toEqual(["#ff0000", "#00ff00", "#0000ff"]);
   });
@@ -26,7 +26,7 @@ describe("Palette", () => {
     expect(palette(pixels([990, [255, 255, 255]], [10, [0, 0, 0]]))).toEqual(["#ffffff"]);
   });
 
-  it("gives no swatches for no pixels", () => {
+  it("gives no Palette colours for no pixels", () => {
     expect(palette(new Uint8ClampedArray())).toEqual([]);
   });
 });

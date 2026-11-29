@@ -30,7 +30,7 @@ import { fontFaceRulesInDocument, fontFacesFor } from "@/lib/font-faces";
 import { makeThumbnail, readExif, saveFile } from "@/lib/photo-files";
 import { FONTS, type Font } from "@/app/fonts";
 import { framedFileNames, zipName } from "@/lib/download-name";
-import { loadCities, nearestLocation, type Cities, type Gps } from "@/lib/location";
+import { loadCities, postcardText, type Cities, type Gps } from "@/lib/location";
 import { cn } from "@/lib/utils";
 import {
   MAX_BATCH_SIZE,
@@ -58,19 +58,13 @@ interface BatchPhoto {
 const MAX_PREVIEW_WIDTH = 2160;
 const REDUCED_NOTICE = "A bigger Framed Photo is past the canvas limit of this browser.";
 
-/** The Location and Shot Date a Postcard shows: the typed text, else the EXIF data. The Location needs the city list. */
-const postcardTextOf = (p: BatchPhoto, cities: Cities | null) => ({
-  location: p.postcardEdits.location ?? (cities && p.gps ? nearestLocation(cities, p.gps) : ""),
-  shotDate: p.postcardEdits.shotDate ?? p.shotDate,
-});
-
 /** The per-Photo part of a render job. */
 const photoJob = (p: BatchPhoto, cities: Cities | null) => ({
   file: p.file,
   exif: p.exif,
   rotation: p.rotation,
   captionEdits: p.captionEdits,
-  postcardText: postcardTextOf(p, cities),
+  postcardText: postcardText(p, cities),
 });
 
 /** The @font-face rules of a Font, for the render worker. Browser only. */
@@ -231,9 +225,13 @@ export default function Home() {
       });
   }, [selected, settings, previewWidth, font, cities]);
 
+  // A download right after the switch to Postcard waits for the city list, so the Location is not left out.
+  // A failed load already shows a notice; the download then goes on with the typed Locations only.
+  const citiesForDownload = async () => (isPostcard ? (cities ?? (await loadCities().catch(() => null))) : null);
+
   // Download: render again at full download width.
-  const downloadJob = (p: BatchPhoto): RenderJob => ({
-    ...photoJob(p, cities),
+  const downloadJob = (p: BatchPhoto, list: Cities | null): RenderJob => ({
+    ...photoJob(p, list),
     settings,
     outputWidth: downloadWidth === FULL ? FULL : Number(downloadWidth),
     fontFaces: fontFacesOf(font),
@@ -245,7 +243,7 @@ export default function Home() {
     const { file } = selected;
     try {
       setSizeNotice(null);
-      const { blob, width, reduced } = await renderer.render(downloadJob(selected));
+      const { blob, width, reduced } = await renderer.render(downloadJob(selected, await citiesForDownload()));
       if (reduced) setSizeNotice(`The download is ${width} px wide, smaller than you chose. ${REDUCED_NOTICE}`);
       // The same name as inside the Batch ZIP.
       saveFile(blob, framedFileNames(batch.map((p) => p.file.name))[batch.indexOf(selected)]);
@@ -261,7 +259,8 @@ export default function Home() {
     if (!renderer || batch.length === 0) return;
     // The Batch and settings as they are now: changes during the render do not mix into this ZIP.
     const photos = batch;
-    const jobs = photos.map(downloadJob);
+    const list = await citiesForDownload();
+    const jobs = photos.map((p) => downloadJob(p, list));
     const names = framedFileNames(photos.map((p) => p.file.name));
     const files: Record<string, Uint8Array> = {};
     let reducedCount = 0;
@@ -384,7 +383,7 @@ export default function Home() {
               onSettingsChange={updateSettings}
               font={font}
               onFontChange={setFont}
-              postcardText={selected && postcardTextOf(selected, cities)}
+              postcardText={selected && postcardText(selected, cities)}
               onPostcardEdit={editSelectedPostcard}
             />
           ) : (

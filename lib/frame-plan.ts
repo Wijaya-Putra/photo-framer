@@ -1,3 +1,5 @@
+import type { PostcardText } from "./location";
+
 // The Frame Plan: every rule for the Frame and the Caption, as a pure function with no pixels.
 // The canvas renderer only draws what the plan says. See GLOSSARY.md for the terms.
 
@@ -136,7 +138,7 @@ export interface PlanInput {
   settings: FrameSettings;
   outputWidth: OutputWidth;
   /** The Location and Shot Date text for a Postcard, as typed or as the EXIF data gives it. */
-  postcardText?: { location: string; shotDate: string };
+  postcardText?: PostcardText;
   /** The Palette colours of the cropped Photo, the largest group first (see palette.ts). */
   palette?: readonly string[];
 }

@@ -5,6 +5,7 @@ import { FontSelect } from "@/components/settings/font-select";
 import type { Font } from "@/app/fonts";
 import type { PostcardEdits } from "@/lib/batch";
 import type { FrameSettings } from "@/lib/frame-plan";
+import type { PostcardText } from "@/lib/location";
 
 interface PostcardSectionProps {
   settings: FrameSettings;
@@ -12,7 +13,7 @@ interface PostcardSectionProps {
   font: Font;
   onFontChange: (font: Font) => void;
   /** The Selected Photo's Location and Shot Date as the Postcard shows them, or null when the Batch is empty. */
-  postcardText: { location: string; shotDate: string } | null;
+  postcardText: PostcardText | null;
   onPostcardEdit: (change: PostcardEdits) => void;
 }
 
