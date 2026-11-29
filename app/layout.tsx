@@ -5,7 +5,7 @@ import { notoSansJP, playfairDisplay } from "./fonts";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Photo Framer",
+  title: { default: "Photo Framer", template: "%s | Photo Framer" },
   description:
     "Put your photo in a white frame with the camera details from its EXIF data.",
 };

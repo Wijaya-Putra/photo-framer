@@ -1,0 +1,442 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { zipSync } from "fflate";
+import { RotateCcw, RotateCw, X } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Spinner } from "@/components/ui/spinner";
+import { Separator } from "@/components/ui/separator";
+import { PhotoDropZone } from "@/components/photo-drop-zone";
+import { ThemeSwitch } from "@/components/theme-switch";
+import { CaptionSection } from "@/components/settings/caption-section";
+import { FrameSection } from "@/components/settings/frame-section";
+import { AspectRatioSection } from "@/components/settings/aspect-ratio-section";
+import { OutputSection } from "@/components/settings/output-section";
+import { LayoutSwitch } from "@/components/settings/layout-switch";
+import { PostcardSection } from "@/components/settings/postcard-section";
+
+import {
+  DEFAULT_SETTINGS,
+  FULL,
+  type CaptionEdits,
+  type Exif,
+  type FrameSettings,
+  type Rotation,
+} from "@/lib/frame-plan";
+import { createRenderer, type RenderJob, type Renderer } from "@/lib/renderer";
+import { fontFaceRulesInDocument, fontFacesFor } from "@/lib/font-faces";
+import { makeThumbnail, readExif, saveFile } from "@/lib/photo-files";
+import { FONTS, type Font } from "@/app/fonts";
+import { framedFileNames, zipName } from "@/lib/download-name";
+import { loadCities, postcardText, type Cities, type Gps } from "@/lib/location";
+import { cn } from "@/lib/utils";
+import {
+  MAX_BATCH_SIZE,
+  editCaption,
+  editPostcard,
+  fitToBatch,
+  isHeic,
+  rotatePhoto,
+  selectionAfterRemove,
+  type PostcardEdits,
+} from "@/lib/batch";
+
+/** A Photo in the Batch. Only the file reference and a small thumbnail stay in memory. */
+interface BatchPhoto {
+  id: string;
+  file: File;
+  exif: Exif;
+  thumbnailUrl: string;
+  rotation: Rotation;
+  captionEdits: CaptionEdits;
+  gps: Gps | null;
+  shotDate: string; // from the EXIF data
+  postcardEdits: PostcardEdits;
+}
+const MAX_PREVIEW_WIDTH = 2160;
+const REDUCED_NOTICE = "A bigger Framed Photo is past the canvas limit of this browser.";
+
+/** The per-Photo part of a render job. */
+const photoJob = (p: BatchPhoto, cities: Cities | null) => ({
+  file: p.file,
+  exif: p.exif,
+  rotation: p.rotation,
+  captionEdits: p.captionEdits,
+  postcardText: postcardText(p, cities),
+});
+
+/** The @font-face rules of a Font, for the render worker. Browser only. */
+const fontFacesOf = (font: Font) => fontFacesFor(FONTS[font].font.style.fontFamily, fontFaceRulesInDocument());
+
+// Preview render width: the column's width in device pixels, rounded up to a step so small resizes do not re-render.
+const PREVIEW_WIDTH_STEP = 120;
+function previewWidthFor(element: HTMLElement): number {
+  const devicePixels = element.clientWidth * window.devicePixelRatio;
+  return Math.min(MAX_PREVIEW_WIDTH, Math.max(PREVIEW_WIDTH_STEP, Math.ceil(devicePixels / PREVIEW_WIDTH_STEP) * PREVIEW_WIDTH_STEP));
+}
+
+export default function FramePage() {
+  const [batch, setBatch] = useState<BatchPhoto[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [notices, setNotices] = useState<string[]>([]);
+  // Counts Photos still on their way into the Batch too, so the limit holds while thumbnails load.
+  const batchSize = useRef(0);
+  const nextId = useRef(0);
+  const selected = batch.find((p) => p.id === selectedId) ?? null;
+  const photo = selected?.file ?? null;
+  const [settings, setSettings] = useState<FrameSettings>(DEFAULT_SETTINGS);
+  const updateSettings = (change: Partial<FrameSettings>) => setSettings((s) => ({ ...s, ...change }));
+  const isPostcard = settings.layout === "postcard";
+  // The city list for the Location (ADR 0002): it loads only for Postcard.
+  const [cities, setCities] = useState<Cities | null>(null);
+  // The text in the custom W:H field, or null when a preset is picked.
+  const [customRatio, setCustomRatio] = useState<string | null>(null);
+
+  // Preview
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [isUpdatingPreview, setIsUpdatingPreview] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [downloadWidth, setDownloadWidth] = useState("1080");
+  const [font, setFont] = useState<Font>("sans");
+  const [sizeNotice, setSizeNotice] = useState<string | null>(null);
+  const [zipProgress, setZipProgress] = useState<{ current: number; total: number } | null>(null);
+  const cancelZip = useRef(false);
+  const [previewWidth, setPreviewWidth] = useState(1080);
+  const previewColumn = useRef<HTMLElement>(null);
+  const rendererRef = useRef<Renderer | null>(null);
+  const latestRequest = useRef(0);
+
+  useEffect(() => {
+    rendererRef.current = createRenderer();
+    return () => rendererRef.current?.terminate();
+  }, []);
+
+  useEffect(() => {
+    const column = previewColumn.current;
+    if (!column) return;
+    const observer = new ResizeObserver(() => setPreviewWidth(previewWidthFor(column)));
+    observer.observe(column);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!isPostcard || cities) return;
+    loadCities().then(setCities, (err) => {
+      console.error("Error loading the city list:", err);
+      setNotices((n) => [...n, "The city list did not load, so type the Location for each photo."]);
+    });
+  }, [isPostcard, cities]);
+
+  // One Photo at a time, so only one full-size decode is in memory and the page stays responsive.
+  const addPhotos = async (picked: File[]) => {
+    const { accepted, rejectedCount } = fitToBatch(picked, batchSize.current);
+    batchSize.current += accepted.length;
+    // Append, not replace: an earlier add can still be loading and add its own messages.
+    const notify = (message: string) => setNotices((n) => [...n, message]);
+    setNotices([]);
+    if (rejectedCount > 0) {
+      notify(`A Batch holds up to ${MAX_BATCH_SIZE} photos, so ${rejectedCount} photo(s) were not added.`);
+    }
+
+    for (const file of accepted) {
+      try {
+        const thumbnailUrl = await makeThumbnail(file);
+        const added: BatchPhoto = {
+          id: String(nextId.current++),
+          file,
+          ...(await readExif(file)),
+          thumbnailUrl,
+          rotation: 0,
+          captionEdits: {},
+          postcardEdits: {},
+        };
+        setBatch((b) => [...b, added]);
+        setSelectedId((id) => id ?? added.id);
+      } catch (err) {
+        console.error(`Could not decode ${file.name}:`, err);
+        batchSize.current--;
+        notify(
+          isHeic(file)
+            ? `This browser cannot open the HEIC photo ${file.name}. Export it as JPEG and add it again.`
+            : `This browser cannot open ${file.name}, so it was skipped.`,
+        );
+      }
+    }
+  };
+
+  const removePhoto = (removed: BatchPhoto) => {
+    URL.revokeObjectURL(removed.thumbnailUrl);
+    batchSize.current--;
+    setSelectedId((id) => selectionAfterRemove(batch.map((p) => p.id), removed.id, id));
+    setBatch((b) => b.filter((p) => p !== removed));
+    if (batch.length === 1) {
+      // The Batch is empty now: drop the old Preview so the next Batch does not show it.
+      latestRequest.current++;
+      setIsUpdatingPreview(false);
+      setError(null);
+      setPreviewUrl((old) => {
+        if (old) URL.revokeObjectURL(old);
+        return null;
+      });
+    }
+  };
+
+  const rotateSelected = (by: -90 | 90) => {
+    if (selectedId) setBatch((b) => rotatePhoto(b, selectedId, by));
+  };
+
+  const editSelectedCaption = (change: CaptionEdits) => {
+    if (selectedId) setBatch((b) => editCaption(b, selectedId, change));
+  };
+
+  const editSelectedPostcard = (change: PostcardEdits) => {
+    if (selectedId) setBatch((b) => editPostcard(b, selectedId, change));
+  };
+
+  // Preview: render in the worker; only the newest request may update the Preview.
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    if (!selected || !renderer) return;
+    const { file } = selected;
+    const request = ++latestRequest.current;
+    setIsUpdatingPreview(true);
+
+    renderer
+      .render({ ...photoJob(selected, cities), settings, outputWidth: previewWidth, fontFaces: fontFacesOf(font) })
+      .then(({ blob }) => {
+        if (request !== latestRequest.current) return;
+        setError(null);
+        // The Photo or the settings changed, so the last download notice is out of date.
+        setSizeNotice(null);
+        setPreviewUrl((old) => {
+          if (old) URL.revokeObjectURL(old);
+          return URL.createObjectURL(blob);
+        });
+      })
+      .catch((err: Error) => {
+        if (request !== latestRequest.current) return;
+        console.error("Error rendering Preview:", err);
+        setError(`This browser cannot open ${file.name}.`);
+      })
+      .finally(() => {
+        if (request === latestRequest.current) setIsUpdatingPreview(false);
+      });
+  }, [selected, settings, previewWidth, font, cities]);
+
+  // A download right after the switch to Postcard waits for the city list, so the Location is not left out.
+  // A failed load already shows a notice; the download then goes on with the typed Locations only.
+  const citiesForDownload = async () => (isPostcard ? (cities ?? (await loadCities().catch(() => null))) : null);
+
+  // Download: render again at full download width.
+  const downloadJob = (p: BatchPhoto, list: Cities | null): RenderJob => ({
+    ...photoJob(p, list),
+    settings,
+    outputWidth: downloadWidth === FULL ? FULL : Number(downloadWidth),
+    fontFaces: fontFacesOf(font),
+  });
+
+  const handleDownload = async () => {
+    const renderer = rendererRef.current;
+    if (!selected || !renderer) return;
+    const { file } = selected;
+    try {
+      setSizeNotice(null);
+      const { blob, width, reduced } = await renderer.render(downloadJob(selected, await citiesForDownload()));
+      if (reduced) setSizeNotice(`The download is ${width} px wide, smaller than you chose. ${REDUCED_NOTICE}`);
+      // The same name as inside the Batch ZIP.
+      saveFile(blob, framedFileNames(batch.map((p) => p.file.name))[batch.indexOf(selected)]);
+    } catch (err) {
+      console.error("Error rendering download:", err);
+      setError(`Could not make the download for ${file.name}.`);
+    }
+  };
+
+  // Batch ZIP: one Photo at a time, so only one full-size decode and canvas are in memory.
+  const handleZipDownload = async () => {
+    const renderer = rendererRef.current;
+    if (!renderer || batch.length === 0) return;
+    // The Batch and settings as they are now: changes during the render do not mix into this ZIP.
+    const photos = batch;
+    const list = await citiesForDownload();
+    const jobs = photos.map((p) => downloadJob(p, list));
+    const names = framedFileNames(photos.map((p) => p.file.name));
+    const files: Record<string, Uint8Array> = {};
+    let reducedCount = 0;
+    cancelZip.current = false;
+    setSizeNotice(null);
+    let rendering = ""; // the name of the Photo in the worker, for the error message
+    try {
+      for (const [i, job] of jobs.entries()) {
+        rendering = photos[i].file.name;
+        setZipProgress({ current: i + 1, total: photos.length });
+        const { blob, reduced } = await renderer.render(job);
+        // The worker finishes the Photo it has, but nothing more renders and no download starts.
+        if (cancelZip.current) return;
+        files[names[i]] = new Uint8Array(await blob.arrayBuffer());
+        if (reduced) reducedCount++;
+      }
+      rendering = "";
+      // shortcut: the ZIP is built in memory, with a peak of about twice the sum of the JPEGs; stream it with fflate's Zip class if Batches grow past a few hundred MB.
+      // JPEGs do not compress further, so the ZIP only stores them (level 0).
+      saveFile(new Blob([zipSync(files, { level: 0 })], { type: "application/zip" }), zipName(new Date()));
+      if (reducedCount > 0) setSizeNotice(`${reducedCount} photo(s) in the ZIP are smaller than you chose. ${REDUCED_NOTICE}`);
+    } catch (err) {
+      console.error("Error rendering ZIP download:", err);
+      setError(rendering ? `Could not render ${rendering}, so the ZIP download did not start.` : "Could not make the ZIP download.");
+    } finally {
+      setZipProgress(null);
+    }
+  };
+
+  return (
+    <div className="flex min-h-screen flex-col">
+      <header className="flex items-center justify-between gap-4 border-b px-4 py-3 lg:px-6">
+        <h1 className="text-lg font-semibold">
+          <Link href="/" className="hover:underline">Photo Framer</Link>
+        </h1>
+        <ThemeSwitch />
+      </header>
+
+      <div className="grid flex-1 content-start gap-6 p-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:p-6">
+        {/* Preview and thumbnails: first on a phone, wide left column on a desktop */}
+        <main ref={previewColumn} className="flex min-w-0 flex-col gap-4">
+          {[error, ...notices].filter(Boolean).map((message, i) => (
+            <Alert variant="destructive" key={i}>
+              <AlertDescription role="alert">{message}</AlertDescription>
+            </Alert>
+          ))}
+
+          {photo ? (
+            <>
+              <figure className="relative flex items-center justify-center rounded-xl bg-muted p-4 lg:p-8">
+                {previewUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- a local blob URL; next/image adds nothing here
+                  <img
+                    src={previewUrl}
+                    alt="Preview of the Framed Photo"
+                    className="h-auto max-h-[75vh] w-auto max-w-full object-contain shadow-lg"
+                  />
+                ) : (
+                  <div className="aspect-square w-full max-w-md" />
+                )}
+                {isUpdatingPreview && (
+                  <Spinner className="absolute top-3 right-3 size-5 text-muted-foreground" aria-label="Updating the Preview" />
+                )}
+              </figure>
+
+              {/* Rotation of the Selected Photo only */}
+              <div className="flex justify-center gap-2">
+                <Button variant="outline" size="icon" onClick={() => rotateSelected(-90)} aria-label="Rotate left">
+                  <RotateCcw aria-hidden />
+                </Button>
+                <Button variant="outline" size="icon" onClick={() => rotateSelected(90)} aria-label="Rotate right">
+                  <RotateCw aria-hidden />
+                </Button>
+              </div>
+
+              {/* Thumbnail row: every Photo in the Batch; a click selects it */}
+              <section aria-label="Photos" className="flex gap-3 overflow-x-auto pt-2 pb-1">
+                {batch.map((p) => (
+                  <div key={p.id} className="relative shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(p.id)}
+                      aria-pressed={p.id === selectedId}
+                      className={cn(
+                        "block size-20 overflow-hidden rounded-lg border-2 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
+                        p.id === selectedId ? "border-ring" : "border-transparent opacity-70 hover:opacity-100",
+                      )}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element -- a local blob URL */}
+                      <img
+                        src={p.thumbnailUrl}
+                        alt={p.file.name}
+                        style={{ rotate: `${p.rotation}deg` }}
+                        className="size-full object-cover"
+                      />
+                    </button>
+                    <Button
+                      variant="secondary"
+                      size="icon-xs"
+                      onClick={() => removePhoto(p)}
+                      aria-label={`Remove ${p.file.name}`}
+                      className="absolute -top-2 -right-2 rounded-full shadow"
+                    >
+                      <X aria-hidden />
+                    </Button>
+                  </div>
+                ))}
+                <PhotoDropZone onPhotos={addPhotos} compact />
+              </section>
+            </>
+          ) : (
+            <PhotoDropZone onPhotos={addPhotos} />
+          )}
+        </main>
+
+        {/* Settings panel: right on a desktop, after the Preview on a phone */}
+        <aside className="flex flex-col gap-6 rounded-xl border bg-card p-4 text-card-foreground lg:sticky lg:top-6 lg:self-start">
+          <LayoutSwitch layout={settings.layout} onLayoutChange={(layout) => updateSettings({ layout })} />
+          {isPostcard ? (
+            <PostcardSection
+              settings={settings}
+              onSettingsChange={updateSettings}
+              font={font}
+              onFontChange={setFont}
+              postcardText={selected && postcardText(selected, cities)}
+              onPostcardEdit={editSelectedPostcard}
+            />
+          ) : (
+            <CaptionSection
+              settings={settings}
+              onSettingsChange={updateSettings}
+              font={font}
+              onFontChange={setFont}
+              selectedPhoto={selected}
+              onCaptionEdit={editSelectedCaption}
+            />
+          )}
+          <Separator />
+          <FrameSection settings={settings} onSettingsChange={updateSettings} />
+          <Separator />
+          <AspectRatioSection
+            aspectRatio={settings.aspectRatio}
+            onAspectRatioChange={(aspectRatio) => updateSettings({ aspectRatio })}
+            customRatio={customRatio}
+            onCustomRatioChange={setCustomRatio}
+          />
+          <Separator />
+          <OutputSection
+            downloadWidth={downloadWidth}
+            onDownloadWidthChange={(width) => {
+              setDownloadWidth(width);
+              setSizeNotice(null);
+            }}
+            sizeNotice={sizeNotice}
+            photoCount={batch.length}
+            canDownload={previewUrl !== null}
+            zipProgress={zipProgress}
+            onDownload={handleDownload}
+            onZipDownload={handleZipDownload}
+            onCancelZip={() => (cancelZip.current = true)}
+          />
+        </aside>
+      </div>
+
+      <footer className="px-4 pb-4 text-xs text-muted-foreground lg:px-6">
+        Location names from{" "}
+        <a href="https://www.geonames.org" className="underline underline-offset-2">
+          GeoNames
+        </a>
+        , under{" "}
+        <a href="https://creativecommons.org/licenses/by/4.0/" className="underline underline-offset-2">
+          CC BY 4.0
+        </a>
+        .
+      </footer>
+    </div>
+  );
+}
