@@ -43,6 +43,17 @@ describe("fontFacesFor", () => {
     expect(fontFacesFor("Mono", [bare])[0]).toMatchObject({ weight: "normal", style: "normal", unicodeRange: "U+0-10FFFF" });
   });
 
+  it("keeps every part of a font that the stylesheet splits by unicode-range", () => {
+    // next/font gives a Japanese font such as Noto Serif JP over 100 rules of one family.
+    const parts = ["U+0000-00FF", "U+3040-309F, U+30A0-30FF", "U+6771, U+4EAC"].map((range, i) =>
+      rule({ "font-family": '"Noto Serif JP"', src: `url("/${i}.woff2")`,"unicode-range": range }),
+    );
+    const faces = fontFacesFor("'Noto Serif JP', 'Noto Serif JP Fallback'", [...parts, playfair]);
+    expect(faces.map((f) => f.unicodeRange)).toEqual(["U+0000-00FF", "U+3040-309F, U+30A0-30FF", "U+6771, U+4EAC"]);
+    expect(facesForText(faces, "Shot on 東京カメラ")).toEqual(faces);
+    expect(facesForText(faces, "Shot on Fuji")).toEqual([faces[0]]);
+  });
+
   it("finds nothing for a font with no rules", () => {
     expect(fontFacesFor("Missing", [playfair])).toEqual([]);
   });
