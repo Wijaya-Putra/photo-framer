@@ -14,8 +14,12 @@ export type CaptionTag = (typeof CAPTION_TAGS)[number];
 /** EXIF descriptions (as ExifReader gives them) of the Caption tags the Photo has. */
 export type Exif = Partial<Record<CaptionTag, string>>;
 
+/** The Layout of the whole Batch. */
+export type Layout = "classic" | "postcard";
+
 /** Shared settings. Every size is a fraction of the output width. */
 export interface FrameSettings {
+  layout: Layout;
   aspectRatio: string; // "W:H", or ORIGINAL for the Aspect Ratio of the Photo itself
   frameColor: string; // "#rrggbb"
   visibleTags: readonly CaptionTag[];
@@ -25,6 +29,8 @@ export interface FrameSettings {
   exposureFontSize: number;
   textGap: number; // from the Photo to the first Caption line
   lineGap: number; // from the Camera Line to the Exposure Line
+  locationFontSize: number; // Postcard only
+  shotDateFontSize: number; // Postcard only
 }
 
 /** The Aspect Ratio value for Original: the Aspect Ratio of the Photo itself, with no crop. */
@@ -35,6 +41,7 @@ export const BASE_WIDTH = 1080;
 const atBase = (px: number) => px / BASE_WIDTH;
 
 export const DEFAULT_SETTINGS: FrameSettings = {
+  layout: "classic",
   aspectRatio: "1:1",
   frameColor: "#ffffff",
   visibleTags: CAPTION_TAGS,
@@ -44,6 +51,8 @@ export const DEFAULT_SETTINGS: FrameSettings = {
   exposureFontSize: atBase(16),
   textGap: atBase(52),
   lineGap: atBase(28),
+  locationFontSize: atBase(40),
+  shotDateFontSize: atBase(18),
 };
 
 export interface Rect {
@@ -64,6 +73,25 @@ export interface CaptionLine {
   color: string;
 }
 
+/** A Postcard line, turned 90° clockwise: it reads top to bottom from (x, y). */
+export interface VerticalLine {
+  text: string;
+  bold: boolean;
+  fontSize: number; // px
+  x: number; // the right edge of the line (the tops of its letters), px
+  y: number; // where the text starts, px
+  maxLength: number; // px down from y; longer text is squeezed to fit
+  color: string;
+}
+
+/** One Palette square. */
+export interface Swatch {
+  x: number;
+  y: number;
+  size: number; // px, the width and the height
+  color: string;
+}
+
 export interface FramePlan {
   width: number;
   height: number;
@@ -75,6 +103,10 @@ export interface FramePlan {
   /** Where the Photo goes on the Framed Photo, in output pixels. */
   photo: Rect;
   lines: CaptionLine[];
+  /** The Postcard Location and Shot Date; empty for Classic. */
+  verticalLines: VerticalLine[];
+  /** The Postcard Palette, from left to right; empty for Classic. */
+  swatches: Swatch[];
   /** True when the asked-for size passed MAX_CANVAS_PIXELS, so the plan is smaller than asked. */
   reduced: boolean;
 }
@@ -103,6 +135,10 @@ export interface PlanInput {
   captionEdits?: CaptionEdits;
   settings: FrameSettings;
   outputWidth: OutputWidth;
+  /** The Location and Shot Date text for a Postcard, as typed or as the EXIF data gives it. */
+  postcardText?: { location: string; shotDate: string };
+  /** The Palette colours of the cropped Photo, the largest group first (see palette.ts). */
+  palette?: readonly string[];
 }
 
 function formatTag(tag: CaptionTag, value: string): string {
@@ -191,8 +227,9 @@ export function planFrame(input: PlanInput): FramePlan {
     const turned = turnedSize(photo, rotation);
     const target = Math.round(Math.min(turned.width, turned.height * photoAreaRatio(photo, rotation, settings.aspectRatio)));
     // Start just above the answer (the 0.1 floor keeps a Frame of half the width or more finite), then step down past rounding.
-    width = Math.ceil(target / Math.max(0.1, 1 - 2 * settings.frameWidth)) + 2;
-    while (width > 1 && width - 2 * frameWidthAt(width, settings.frameWidth) > target) width--;
+    const [frames, photoShare] = settings.layout === "postcard" ? [3, 1 / (1 + POSTCARD_COLUMN)] : [2, 1];
+    width = Math.ceil(target / photoShare / Math.max(0.1, 1 - frames * settings.frameWidth)) + 2;
+    while (width > 1 && photoWidthAt(width, settings) > target) width--;
   }
 
   let plan = layout(input, width);
@@ -204,13 +241,25 @@ export function planFrame(input: PlanInput): FramePlan {
   return { ...plan, reduced: true };
 }
 
+/** The Postcard text column width, as a part of the Photo width. */
+const POSTCARD_COLUMN = 0.4;
+
+/** The Photo area width in px at a given output width. */
+function photoWidthAt(width: number, settings: FrameSettings) {
+  const frameWidth = frameWidthAt(width, settings.frameWidth);
+  // Postcard: Frame, Photo, Frame, text column, Frame; the column is 40% of the Photo width.
+  if (settings.layout === "postcard") return Math.max(1, Math.round((width - 3 * frameWidth) / (1 + POSTCARD_COLUMN)));
+  return width - frameWidth * 2;
+}
+
 /** The Frame width in px at a given output width. */
 function frameWidthAt(width: number, fraction: number) {
   // Keep at least 1 px of Photo, whatever the fraction.
   return Math.min(Math.max(0, Math.round(fraction * width)), Math.floor((width - 1) / 2));
 }
 
-function layout({ photo, rotation = 0, exif, captionEdits, settings }: PlanInput, outputWidth: number): Omit<FramePlan, "reduced"> {
+function layout(input: PlanInput, outputWidth: number): Omit<FramePlan, "reduced"> {
+  const { photo, rotation = 0, exif, captionEdits, settings } = input;
   const px = (fraction: number) => Math.max(0, Math.round(fraction * outputWidth));
   const width = outputWidth;
   const frameWidth = frameWidthAt(width, settings.frameWidth);
@@ -218,10 +267,11 @@ function layout({ photo, rotation = 0, exif, captionEdits, settings }: PlanInput
   const original = settings.aspectRatio === ORIGINAL;
   const turned = rotation % 180 !== 0;
   const ratio = photoAreaRatio(photo, rotation, settings.aspectRatio);
-  const photoWidth = width - frameWidth * 2;
+  const photoWidth = photoWidthAt(width, settings);
   const photoHeight = Math.max(1, Math.round(photoWidth / ratio));
   const photoRect = { x: frameWidth, y: frameWidth, width: photoWidth, height: photoHeight };
 
+  const postcard = settings.layout === "postcard";
   const text = captionText(exif, settings.visibleTags, captionEdits);
   // A value the canvas cannot read would leave the Frame black under dark text, so use white.
   const frameColor = /^#[0-9a-f]{6}$/i.test(settings.frameColor) ? settings.frameColor : DEFAULT_SETTINGS.frameColor;
@@ -229,7 +279,7 @@ function layout({ photo, rotation = 0, exif, captionEdits, settings }: PlanInput
   const wanted = [
     { prefix: "Shot on ", text: text.camera, bold: true, size: settings.cameraFontSize, color: colors.camera },
     { prefix: "", text: text.exposure, bold: false, size: settings.exposureFontSize, color: colors.exposure },
-  ].filter((l) => l.text);
+  ].filter((l) => l.text && !postcard); // Postcard has no Caption
 
   let y = frameWidth + photoHeight;
   const lines: CaptionLine[] = wanted.map((l, i) => {
@@ -248,6 +298,9 @@ function layout({ photo, rotation = 0, exif, captionEdits, settings }: PlanInput
   return {
     width,
     height,
+    ...(postcard
+      ? postcardColumn(input, { width, frameWidth, photoRect, colors, px })
+      : { verticalLines: [], swatches: [] }),
     frameColor,
     // A quarter turn swaps the Photo's sides. A centred crop stays centred, so only the ratio flips.
     // Original takes the whole Photo, so the rounding of the Photo area cannot crop a pixel.
@@ -258,4 +311,47 @@ function layout({ photo, rotation = 0, exif, captionEdits, settings }: PlanInput
     photo: photoRect,
     lines,
   };
+}
+
+/** The Postcard text and Palette, in the column right of the Photo. */
+function postcardColumn(
+  { postcardText, palette = [], settings }: PlanInput,
+  { width, frameWidth, photoRect, colors, px }: {
+    width: number;
+    frameWidth: number;
+    photoRect: Rect;
+    colors: { camera: string; exposure: string };
+    px: (fraction: number) => number;
+  },
+): Pick<FramePlan, "verticalLines" | "swatches"> {
+  const right = width - frameWidth;
+  const column = right - (photoRect.x + photoRect.width + frameWidth);
+  const photoBottom = photoRect.y + photoRect.height;
+
+  // A row of squares at the bottom right, its bottom in line with the Photo bottom.
+  const size = Math.max(1, Math.round(column * 0.2));
+  const gap = Math.round(size * 0.25);
+  const swatches = palette.slice(0, 3).map((color, i, all) => ({
+    x: right - (all.length - i) * size - (all.length - 1 - i) * gap,
+    y: photoBottom - size,
+    size,
+    color,
+  }));
+
+  // From the top of the Photo down to a gap above the Palette.
+  const end = swatches.length ? photoBottom - size - Math.round(size / 2) : photoBottom;
+  const wanted = [
+    { text: postcardText?.location ?? "", bold: true, size: settings.locationFontSize, color: colors.camera },
+    { text: postcardText?.shotDate ?? "", bold: false, size: settings.shotDateFontSize, color: colors.exposure },
+  ].filter((l) => l.text.trim());
+
+  // The first line sits at the outer edge; each next line sits to its left.
+  let x = right;
+  const verticalLines = wanted.map((l) => {
+    const fontSize = Math.max(1, px(l.size));
+    const line = { text: l.text, bold: l.bold, fontSize, x, y: photoRect.y, maxLength: Math.max(1, end - photoRect.y), color: l.color };
+    x -= fontSize + Math.round(fontSize * 0.4);
+    return line;
+  });
+  return { verticalLines, swatches };
 }

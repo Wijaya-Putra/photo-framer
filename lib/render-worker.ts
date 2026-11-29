@@ -2,6 +2,7 @@
 // No layout or Caption rules here; they all live in the Frame Plan.
 import { planFrame, type FramePlan, type PlanInput } from "./frame-plan";
 import { facesForText, type FontFaceSource } from "./font-faces";
+import { palette } from "./palette";
 
 /** `fontFaces` are the @font-face rules of the Font, read from the page (see font-faces.ts). */
 export type RenderRequest = Omit<PlanInput, "photo"> & { id: number; file: File; fontFaces: FontFaceSource[] };
@@ -95,7 +96,32 @@ function draw(plan: FramePlan, bitmap: ImageBitmap, family: string): OffscreenCa
     ctx.font = font(family, line.bold, line.fontSize);
     ctx.fillText(line.text, x + prefixWidth, line.y);
   }
+
+  // Postcard: each line turns 90° clockwise about its start, so the tops of its letters face the right edge.
+  ctx.textBaseline = "top";
+  for (const line of plan.verticalLines) {
+    ctx.save();
+    ctx.translate(line.x, line.y);
+    ctx.rotate(Math.PI / 2);
+    ctx.fillStyle = line.color;
+    ctx.font = font(family, line.bold, line.fontSize);
+    ctx.fillText(line.text, 0, 0, line.maxLength);
+    ctx.restore();
+  }
+  for (const swatch of plan.swatches) {
+    ctx.fillStyle = swatch.color;
+    ctx.fillRect(swatch.x, swatch.y, swatch.size, swatch.size);
+  }
   return canvas;
+}
+
+/** The Palette of the cropped Photo, from a small copy: the colour shares do not need every pixel. */
+function paletteOf(bitmap: ImageBitmap, source: FramePlan["source"]): string[] {
+  const SAMPLE = 64;
+  const ctx = new OffscreenCanvas(SAMPLE, SAMPLE).getContext("2d", { willReadFrequently: true })!;
+  // The Rotation does not change the colours, so the sample skips it.
+  ctx.drawImage(bitmap, source.x, source.y, source.width, source.height, 0, 0, SAMPLE, SAMPLE);
+  return palette(ctx.getImageData(0, 0, SAMPLE, SAMPLE).data);
 }
 
 // One job at a time: a job that starts during another's await would close the bitmap that job still draws.
@@ -109,9 +135,13 @@ async function render(request: RenderRequest) {
   let response: RenderResponse;
   try {
     const bitmap = await decode(file);
-    const plan = planFrame({ ...rest, photo: { width: bitmap.width, height: bitmap.height } });
+    const input = { ...rest, photo: { width: bitmap.width, height: bitmap.height } };
+    let plan = planFrame(input);
+    // The Palette needs the crop from the plan; the crop does not depend on the Palette, so a second plan places it.
+    if (rest.settings.layout === "postcard") plan = planFrame({ ...input, palette: paletteOf(bitmap, plan.source) });
     // Canvas export writes no EXIF data, so no GPS location leaks.
-    const family = await loadFont(fontFaces, plan.lines.map((l) => l.prefix + l.text).join(""));
+    const text = [...plan.lines.map((l) => l.prefix + l.text), ...plan.verticalLines.map((l) => l.text)].join("");
+    const family = await loadFont(fontFaces, text);
     const blob = await draw(plan, bitmap, family).convertToBlob({ type: "image/jpeg", quality: 0.92 });
     response = { id, blob, width: plan.width, reduced: plan.reduced };
   } catch (error) {

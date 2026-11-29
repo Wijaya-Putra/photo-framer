@@ -27,6 +27,8 @@ Open http://localhost:3000.
 
 No environment variables are needed.
 
+The Postcard Location uses a city list, `public/cities.tsv`, built from [GeoNames](https://www.geonames.org) (CC BY 4.0). To build it again, run `node scripts/build-cities.mjs`.
+
 ## How to use
 
 1. Drop a photo on the page, or click the drop area to choose one.
