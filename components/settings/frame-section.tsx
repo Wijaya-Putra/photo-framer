@@ -2,7 +2,14 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { SizeSlider } from "@/components/size-slider";
-import type { FrameSettings } from "@/lib/frame-plan";
+import type { FrameSettings, Side } from "@/lib/frame-plan";
+
+const SIDES: { side: Side; label: string }[] = [
+  { side: "top", label: "Top" },
+  { side: "right", label: "Right" },
+  { side: "bottom", label: "Bottom" },
+  { side: "left", label: "Left" },
+];
 
 const FRAME_PRESETS = [
   { value: "#ffffff", label: "White" },
@@ -46,29 +53,15 @@ export function FrameSection({ settings, onSettingsChange }: FrameSectionProps) 
             />
           </div>
         </Field>
-        <SizeSlider
-          label="Frame width"
-          value={settings.frameWidth}
-          max={0.1}
-          onChange={(frameWidth) => onSettingsChange({ frameWidth })}
-        />
-        {/* Postcard has no Caption, so it has no Caption spaces. */}
-        {settings.layout === "classic" && (
-          <>
-            <SizeSlider
-              label="Space below photo"
-              value={settings.textGap}
-              max={0.15}
-              onChange={(textGap) => onSettingsChange({ textGap })}
-            />
-            <SizeSlider
-              label="Space below caption"
-              value={settings.bottomPadding}
-              max={0.1}
-              onChange={(bottomPadding) => onSettingsChange({ bottomPadding })}
-            />
-          </>
-        )}
+        {SIDES.map(({ side, label }) => (
+          <SizeSlider
+            key={side}
+            label={`${label} of the Frame`}
+            value={settings.frame[side]}
+            max={0.4}
+            onChange={(size) => onSettingsChange({ frame: { ...settings.frame, [side]: size } })}
+          />
+        ))}
       </FieldGroup>
     </FieldSet>
   );

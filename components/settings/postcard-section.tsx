@@ -4,12 +4,12 @@ import { SizeSelect } from "@/components/size-select";
 import { FontSelect } from "@/components/settings/font-select";
 import type { Font } from "@/app/fonts";
 import type { PostcardEdits } from "@/lib/batch";
-import type { FrameSettings } from "@/lib/frame-plan";
+import type { FrameSettings, TextBlock } from "@/lib/frame-plan";
 import type { PostcardText } from "@/lib/location";
 
 interface PostcardSectionProps {
   settings: FrameSettings;
-  onSettingsChange: (change: Partial<FrameSettings>) => void;
+  onBlockChange: (id: string, change: Partial<TextBlock>) => void;
   font: Font;
   onFontChange: (font: Font) => void;
   /** The Selected Photo's Location and Shot Date as the Postcard shows them, or null when the Batch is empty. */
@@ -19,7 +19,7 @@ interface PostcardSectionProps {
 
 export function PostcardSection({
   settings,
-  onSettingsChange,
+  onBlockChange,
   font,
   onFontChange,
   postcardText,
@@ -52,16 +52,14 @@ export function PostcardSection({
             </Field>
           </>
         )}
-        <SizeSelect
-          label="Location size"
-          value={settings.locationFontSize}
-          onChange={(locationFontSize) => onSettingsChange({ locationFontSize })}
-        />
-        <SizeSelect
-          label="Shot Date size"
-          value={settings.shotDateFontSize}
-          onChange={(shotDateFontSize) => onSettingsChange({ shotDateFontSize })}
-        />
+        {settings.textBlocks.map((b) => (
+          <SizeSelect
+            key={b.id}
+            label={b.id === "location" ? "Location size" : "Shot Date size"}
+            value={b.size}
+            onChange={(size) => onBlockChange(b.id, { size })}
+          />
+        ))}
       </FieldGroup>
     </FieldSet>
   );

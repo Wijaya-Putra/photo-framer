@@ -21,10 +21,13 @@ import { PostcardSection } from "@/components/settings/postcard-section";
 import {
   DEFAULT_SETTINGS,
   FULL,
+  layoutPreset,
   type CaptionEdits,
   type Exif,
   type FrameSettings,
+  type Layout,
   type Rotation,
+  type TextBlock,
 } from "@/lib/frame-plan";
 import { createRenderer, type RenderJob, type Renderer } from "@/lib/renderer";
 import { fontFaceRulesInDocument, fontFacesFor } from "@/lib/font-faces";
@@ -58,7 +61,6 @@ interface BatchPhoto {
 }
 const MAX_PREVIEW_WIDTH = 2160;
 const DEFAULT_DOWNLOAD_WIDTH = "1080";
-const DEFAULT_FONT: Font = "sans";
 const REDUCED_NOTICE = "A bigger Framed Photo is past the canvas limit of this browser.";
 
 /** The per-Photo part of a render job. */
@@ -70,8 +72,13 @@ const photoJob = (p: BatchPhoto, cities: Cities | null) => ({
   postcardText: postcardText(p, cities),
 });
 
-/** The @font-face rules of a Font, for the render worker. Browser only. */
-const fontFacesOf = (font: Font) => fontFacesFor(FONTS[font].font.style.fontFamily, fontFaceRulesInDocument());
+/** The @font-face rules of each Font the Text Blocks use, for the render worker. Browser only. */
+function fontFacesOf(blocks: readonly TextBlock[]) {
+  const rules = [...fontFaceRulesInDocument()];
+  return Object.fromEntries(
+    [...new Set(blocks.map((b) => b.font))].map((key) => [key, fontFacesFor(FONTS[key as Font].font.style.fontFamily, rules)]),
+  );
+}
 
 // Preview render width: the column's width in device pixels, rounded up to a step so small resizes do not re-render.
 const PREVIEW_WIDTH_STEP = 120;
@@ -91,6 +98,14 @@ export default function FramePage() {
   const photo = selected?.file ?? null;
   const [settings, setSettings] = useState<FrameSettings>(DEFAULT_SETTINGS);
   const updateSettings = (change: Partial<FrameSettings>) => setSettings((s) => ({ ...s, ...change }));
+  const updateBlock = (id: string, change: Partial<TextBlock>) =>
+    setSettings((s) => ({ ...s, textBlocks: s.textBlocks.map((b) => (b.id === id ? { ...b, ...change } : b)) }));
+  // Until the Text Block list comes, one Font control sets the Font of every Text Block.
+  const font = (settings.textBlocks[0]?.font ?? "sans") as Font;
+  const setFont = (next: Font) => setSettings((s) => ({ ...s, textBlocks: s.textBlocks.map((b) => ({ ...b, font: next })) }));
+  // Picking a Layout replaces the Frame sides, the Text Blocks and the Palette; the Aspect Ratio, the colour and the Font stay.
+  const changeLayout = (layout: Layout) =>
+    setSettings((s) => ({ ...s, ...layoutPreset(layout), textBlocks: layoutPreset(layout).textBlocks.map((b) => ({ ...b, font })) }));
   const isPostcard = settings.layout === "postcard";
   // The city list for the Location (ADR 0002): it loads only for Postcard.
   const [cities, setCities] = useState<Cities | null>(null);
@@ -102,7 +117,6 @@ export default function FramePage() {
   const [isUpdatingPreview, setIsUpdatingPreview] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [downloadWidth, setDownloadWidth] = useState(DEFAULT_DOWNLOAD_WIDTH);
-  const [font, setFont] = useState<Font>(DEFAULT_FONT);
   const [sizeNotice, setSizeNotice] = useState<string | null>(null);
   const [zipProgress, setZipProgress] = useState<{ current: number; total: number } | null>(null);
   const cancelZip = useRef(false);
@@ -189,7 +203,6 @@ export default function FramePage() {
   // Reset: every shared setting back to its default; the Batch and per-Photo edits stay. One render, so one Preview update.
   const resetSettings = () => {
     setSettings(DEFAULT_SETTINGS);
-    setFont(DEFAULT_FONT);
     setCustomRatio(null);
     setDownloadWidth(DEFAULT_DOWNLOAD_WIDTH);
     setSizeNotice(null);
@@ -216,7 +229,7 @@ export default function FramePage() {
     setIsUpdatingPreview(true);
 
     renderer
-      .render({ ...photoJob(selected, cities), settings, outputWidth: previewWidth, fontFaces: fontFacesOf(font) })
+      .render({ ...photoJob(selected, cities), settings, outputWidth: previewWidth, fontFaces: fontFacesOf(settings.textBlocks) })
       .then(({ blob }) => {
         if (request !== latestRequest.current) return;
         setError(null);
@@ -235,7 +248,7 @@ export default function FramePage() {
       .finally(() => {
         if (request === latestRequest.current) setIsUpdatingPreview(false);
       });
-  }, [selected, settings, previewWidth, font, cities]);
+  }, [selected, settings, previewWidth, cities]);
 
   // A download right after the switch to Postcard waits for the city list, so the Location is not left out.
   // A failed load already shows a notice; the download then goes on with the typed Locations only.
@@ -246,7 +259,7 @@ export default function FramePage() {
     ...photoJob(p, list),
     settings,
     outputWidth: downloadWidth === FULL ? FULL : Number(downloadWidth),
-    fontFaces: fontFacesOf(font),
+    fontFaces: fontFacesOf(settings.textBlocks),
   });
 
   const handleDownload = async () => {
@@ -391,11 +404,11 @@ export default function FramePage() {
 
         {/* Settings panel: right on a desktop, after the Preview on a phone */}
         <aside className="flex flex-col gap-6 rounded-xl border bg-card p-4 text-card-foreground lg:overflow-y-auto lg:[scrollbar-width:none]">
-          <LayoutSwitch layout={settings.layout} onLayoutChange={(layout) => updateSettings({ layout })} />
+          <LayoutSwitch layout={settings.layout} onLayoutChange={changeLayout} />
           {isPostcard ? (
             <PostcardSection
               settings={settings}
-              onSettingsChange={updateSettings}
+              onBlockChange={updateBlock}
               font={font}
               onFontChange={setFont}
               postcardText={selected && postcardText(selected, cities)}
@@ -405,6 +418,7 @@ export default function FramePage() {
             <CaptionSection
               settings={settings}
               onSettingsChange={updateSettings}
+              onBlockChange={updateBlock}
               font={font}
               onFontChange={setFont}
               selectedPhoto={selected}

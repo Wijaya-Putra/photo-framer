@@ -2,7 +2,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { SizeSelect } from "@/components/size-select";
-import { SizeSlider } from "@/components/size-slider";
 import { FontSelect } from "@/components/settings/font-select";
 import type { Font } from "@/app/fonts";
 import {
@@ -12,6 +11,7 @@ import {
   type CaptionTag,
   type Exif,
   type FrameSettings,
+  type TextBlock,
 } from "@/lib/frame-plan";
 
 const TAG_LABELS: Record<CaptionTag, string> = {
@@ -26,6 +26,7 @@ const TAG_LABELS: Record<CaptionTag, string> = {
 interface CaptionSectionProps {
   settings: FrameSettings;
   onSettingsChange: (change: Partial<FrameSettings>) => void;
+  onBlockChange: (id: string, change: Partial<TextBlock>) => void;
   font: Font;
   onFontChange: (font: Font) => void;
   /** The Selected Photo, or null when the Batch is empty. */
@@ -36,6 +37,7 @@ interface CaptionSectionProps {
 export function CaptionSection({
   settings,
   onSettingsChange,
+  onBlockChange,
   font,
   onFontChange,
   selectedPhoto,
@@ -47,6 +49,10 @@ export function CaptionSection({
   const isAllTagsVisible = allValidTags.length > 0 && allValidTags.every((tag) => settings.visibleTags.includes(tag));
   // The fields show the edited text as typed, else the EXIF text the tags give.
   const exifCaption = captionText(exif, settings.visibleTags);
+
+  const sizeOf = (id: string) => settings.textBlocks.find((b) => b.id === id)?.size;
+  const camera = sizeOf("camera");
+  const exposure = sizeOf("exposure");
 
   const toggleAllTagsVisibility = () => {
     // All tags, not only the Selected Photo's: the setting is shared by every Photo in the Batch.
@@ -127,22 +133,12 @@ export function CaptionSection({
             </Field>
           </>
         )}
-        <SizeSelect
-          label="Camera Line size"
-          value={settings.cameraFontSize}
-          onChange={(cameraFontSize) => onSettingsChange({ cameraFontSize })}
-        />
-        <SizeSelect
-          label="Exposure Line size"
-          value={settings.exposureFontSize}
-          onChange={(exposureFontSize) => onSettingsChange({ exposureFontSize })}
-        />
-        <SizeSlider
-          label="Space between lines"
-          value={settings.lineGap}
-          max={0.1}
-          onChange={(lineGap) => onSettingsChange({ lineGap })}
-        />
+        {camera !== undefined && (
+          <SizeSelect label="Camera Line size" value={camera} onChange={(size) => onBlockChange("camera", { size })} />
+        )}
+        {exposure !== undefined && (
+          <SizeSelect label="Exposure Line size" value={exposure} onChange={(size) => onBlockChange("exposure", { size })} />
+        )}
       </FieldGroup>
     </FieldSet>
   );
