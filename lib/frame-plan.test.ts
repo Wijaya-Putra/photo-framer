@@ -4,6 +4,7 @@ import {
   FULL,
   MAX_CANVAS_PIXELS,
   TEXT_SIZES,
+  arrangementChanged,
   atBase,
   dropTextBlock,
   layoutPreset,
@@ -11,6 +12,7 @@ import {
   parseRatio,
   planFrame,
   type FramePlan,
+  type Layout,
   type FrameSettings,
   type OutputWidth,
   type PlacedTextBlock,
@@ -143,7 +145,7 @@ describe("Geometry", () => {
 });
 
 describe("Frame side presets", () => {
-  const px = (layout: "classic" | "postcard") =>
+  const px = (layout: Layout) =>
     Object.values(layoutPreset(layout).frame).map(pxAtBase) as [number, number, number, number];
 
   it("sets the first side sizes of each Layout: top, right, bottom, left", () => {
@@ -731,5 +733,89 @@ describe("dropping a Text Block", () => {
     const far = place({ x: 1079, y: 1161 });
     expect(far.inset).toBeGreaterThanOrEqual(0);
     expect(far.along).toBeLessThanOrEqual(px(1) - box.width);
+  });
+});
+
+describe("Instant", () => {
+  const instant = (data = fuji) => planFrame({ photo: landscape, data, settings: { ...DEFAULT_SETTINGS, ...layoutPreset("instant") }, outputWidth: 1080 });
+  const block = (p: FramePlan, id: string) => p.textBlocks.find((b) => b.id === id)!;
+
+  it("has a bottom Frame side much taller than the other three", () => {
+    const p = instant();
+    const bottom = p.height - p.photo.y - p.photo.height;
+    expect(bottom).toBeGreaterThanOrEqual(4 * p.photo.x);
+    expect(p.photo.y).toBe(p.photo.x);
+  });
+
+  it("puts the Model above the Shot Date at the bottom left, in the sans Font", () => {
+    const p = instant();
+    expect(texts(p)).toEqual(["X-M5", "Saturday, 20 July 2024", "Signature"]);
+    expect(block(p, "model").box.x).toBe(p.photo.x);
+    expect(block(p, "shotDate").box.x).toBe(p.photo.x);
+    expect(block(p, "model").box.y).toBeLessThan(block(p, "shotDate").box.y);
+    expect(block(p, "model").font).toBe("sans");
+  });
+
+  it("puts a big signature in the script Font at the bottom right", () => {
+    const p = instant();
+    const sign = block(p, "signature");
+    expect(sign.font).toBe("script");
+    expect(sign.size).toBeGreaterThan(2 * block(p, "model").size);
+    expect(sign.box.x + sign.box.width).toBe(p.photo.x + p.photo.width);
+    expect(sign.box.y).toBeGreaterThanOrEqual(p.photo.y + p.photo.height);
+  });
+
+  it("has no Palette and no Text Block on the Photo", () => {
+    const p = instant();
+    expect(p.swatches).toEqual([]);
+    for (const b of p.textBlocks) expect(overlaps(b.box, p.photo)).toBe(false);
+  });
+});
+
+describe("Spine", () => {
+  const spine = (data = fuji) => planFrame({ photo: landscape, data, settings: { ...DEFAULT_SETTINGS, ...layoutPreset("spine") }, outputWidth: 1080 });
+
+  it("has a left Frame side much wider than the other three", () => {
+    const p = spine();
+    expect(p.photo.x).toBeGreaterThanOrEqual(4 * p.photo.y);
+    expect(p.width - p.photo.x - p.photo.width).toBe(p.photo.y);
+  });
+
+  it("reads from bottom to top, the exposure line under the camera line", () => {
+    const p = spine();
+    expect(texts(p)).toEqual(["Shot on X-M5 FUJIFILM", "45mm  f/5.6  1/4000s  ISO1250"]);
+    expect(p.textBlocks.map((b) => b.rotation)).toEqual([270, 270]);
+    expect(p.textBlocks[0].runs.filter((r) => r.bold).map((r) => r.text)).toEqual(["X-M5"]);
+    // Turned to read upward, "under" is toward the Photo, the right.
+    expect(p.textBlocks[1].box.x).toBeGreaterThan(p.textBlocks[0].box.x);
+    // The text starts at the bottom of the side, one Frame width above the Photo bottom.
+    expect(p.textBlocks[0].box.y + p.textBlocks[0].box.height).toBe(p.photo.y + p.photo.height - 26);
+  });
+
+  it("keeps every Text Block on the left Frame side", () => {
+    const p = spine();
+    for (const b of p.textBlocks) {
+      expect(b.box.x + b.box.width).toBeLessThanOrEqual(p.photo.x);
+      expect(overlaps(b.box, p.photo)).toBe(false);
+    }
+  });
+});
+
+describe("arrangementChanged", () => {
+  it("is false for each Layout as the preset sets it", () => {
+    for (const layout of ["classic", "postcard", "instant", "spine"] as const) {
+      expect(arrangementChanged({ ...DEFAULT_SETTINGS, ...layoutPreset(layout) })).toBe(false);
+    }
+  });
+
+  it("ignores the Aspect Ratio and the Frame colour", () => {
+    expect(arrangementChanged({ ...DEFAULT_SETTINGS, aspectRatio: "4:5", frameColor: "#000000" })).toBe(false);
+  });
+
+  it("is true after a Frame side, a Text Block or the Palette changes", () => {
+    const base = { ...DEFAULT_SETTINGS, ...layoutPreset("postcard") };
+    expect(arrangementChanged({ ...base, frame: { ...base.frame, top: 0.1 } })).toBe(true);
+    expect(arrangementChanged({ ...base, textBlocks: base.textBlocks.slice(1) })).toBe(true);
+    expect(arrangementChanged({ ...base, palette: null })).toBe(true);
   });
 });

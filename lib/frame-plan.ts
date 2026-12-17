@@ -4,7 +4,7 @@ import { PHOTO_FIELDS, formatShotDate, type PhotoData } from "./photo-data";
 // The canvas renderer only draws what the plan says. See GLOSSARY.md for the terms.
 
 /** The Layout of the whole Batch. */
-export type Layout = "classic" | "postcard";
+export type Layout = "classic" | "postcard" | "instant" | "spine";
 
 /** One side of the Frame. */
 export type Side = "top" | "right" | "bottom" | "left";
@@ -90,6 +90,34 @@ export function layoutPreset(layout: Layout): Pick<FrameSettings, "layout" | "fr
       palette: { inset: atBase(26) },
     };
   }
+  if (layout === "instant") {
+    // Like an instant-film print: a thin Frame and a tall bottom side. The text lines up with the Photo edges.
+    const edge = { margin: atBase(40) };
+    return {
+      layout,
+      frame: { top: atBase(40), right: atBase(40), bottom: atBase(200), left: atBase(40) },
+      textBlocks: [
+        block({ id: "model", side: "bottom", inset: atBase(88), size: atBase(24), text: "{Model}", align: "start", ...edge }),
+        block({ id: "shotDate", side: "bottom", inset: atBase(60), size: atBase(18), text: "{ShotDate}", align: "start", ...edge }),
+        // The text is the user's own signature; a Text Edit changes it per Photo.
+        block({ id: "signature", side: "bottom", inset: atBase(60), size: atBase(64), text: "Signature", font: "script", align: "end", ...edge }),
+      ],
+      palette: null,
+    };
+  }
+  if (layout === "spine") {
+    // A wide left side. 270 degrees reads from bottom to top, so the text starts at the bottom (align "end") and the second line sits nearer the Photo.
+    const spine = { rotation: 270 as const, align: "end" as const, margin: atBase(26) };
+    return {
+      layout,
+      frame: { top: atBase(26), right: atBase(26), bottom: atBase(26), left: atBase(150) },
+      textBlocks: [
+        block({ id: "camera", side: "left", inset: atBase(40), size: atBase(28), text: "Shot on **{Model}** {Make}", ...spine }),
+        block({ id: "exposure", side: "left", inset: atBase(84), size: atBase(18), text: "{Focal}  {Aperture}  {Shutter}  {ISO}", ...spine }),
+      ],
+      palette: null,
+    };
+  }
   return {
     layout,
     frame: { top: atBase(26), right: atBase(26), bottom: atBase(108), left: atBase(26) },
@@ -99,6 +127,13 @@ export function layoutPreset(layout: Layout): Pick<FrameSettings, "layout" | "fr
     ],
     palette: null,
   };
+}
+
+/** True when the user changed the Frame sides, the Text Blocks or the Palette since the Layout was picked. */
+export function arrangementChanged(settings: FrameSettings): boolean {
+  const { frame, textBlocks, palette } = settings;
+  const preset = layoutPreset(settings.layout);
+  return JSON.stringify({ frame, textBlocks, palette }) !== JSON.stringify({ frame: preset.frame, textBlocks: preset.textBlocks, palette: preset.palette });
 }
 
 export const DEFAULT_SETTINGS: FrameSettings = {
