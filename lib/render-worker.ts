@@ -10,8 +10,8 @@ export type RenderRequest = Omit<PlanInput, "photo" | "measure"> & {
   file: File;
   fontFaces: Record<string, FontFaceSource[]>;
 };
-/** `width` and `reduced` come from the Frame Plan, so the page can say when the canvas limit made the download smaller. */
-export type RenderResult = { blob: Blob; width: number; reduced: boolean };
+/** `width` and `reduced` come from the Frame Plan, so the page can say when the canvas limit made the download smaller. `plan` gives the page the places of the Text Blocks. */
+export type RenderResult = { blob: Blob; width: number; reduced: boolean; plan: FramePlan };
 export type RenderResponse = ({ id: number } & RenderResult) | { id: number; error: string };
 
 // Structured clone gives a new File object per message, so compare by content identity.
@@ -155,7 +155,7 @@ async function render(request: RenderRequest) {
     // Canvas export writes no EXIF data, so no GPS location leaks.
     const plan = planFrame({ ...input, palette: colors, measure });
     const blob = await draw(plan, bitmap, families).convertToBlob({ type: "image/jpeg", quality: 0.92 });
-    response = { id, blob, width: plan.width, reduced: plan.reduced };
+    response = { id, blob, width: plan.width, reduced: plan.reduced, plan };
   } catch (error) {
     response = { id, error: error instanceof Error ? error.message : String(error) };
   }
