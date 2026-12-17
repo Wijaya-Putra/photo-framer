@@ -350,14 +350,14 @@ export default function FramePage() {
 
           {photo ? (
             <>
-              <figure className="relative flex items-center justify-center rounded-xl bg-muted p-4 lg:min-h-0 lg:flex-1 lg:p-8">
+              <figure className="relative flex items-center justify-center rounded-xl bg-muted p-4 lg:min-h-0 lg:flex-1 lg:p-8 lg:[container-type:size]">
                 {previewUrl && previewPlan ? (
                   <TextBlockOverlay plan={previewPlan} onMove={(id, move) => (id === PALETTE_ID ? updatePalette(move) : updateBlock(id, move))}>
                     {/* eslint-disable-next-line @next/next/no-img-element -- a local blob URL; next/image adds nothing here */}
                     <img
                       src={previewUrl}
                       alt="Preview of the Framed Photo"
-                      className="h-auto max-h-[75vh] w-auto max-w-full object-contain shadow-lg lg:max-h-full"
+                      className="h-auto max-h-[75vh] w-auto max-w-full object-contain shadow-lg lg:max-h-[calc(100cqh-4rem)] lg:max-w-[calc(100cqw-4rem)]"
                     />
                   </TextBlockOverlay>
                 ) : (
