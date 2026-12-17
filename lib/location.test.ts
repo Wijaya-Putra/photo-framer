@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatShotDate, gpsFromTags, nearestLocation, parseCities, postcardText } from "./location";
+import { gpsFromTags, nearestLocation, parseCities } from "./location";
 
 // Rows in the public/cities.tsv format, with GeoNames coordinates and populations.
 const cities = parseCities(
@@ -43,39 +43,5 @@ describe("Location", () => {
   it("has no GPS data when a tag is missing", () => {
     expect(gpsFromTags({ GPSLatitude: "35.6", GPSLatitudeRef: "N" })).toBeNull();
     expect(gpsFromTags({})).toBeNull();
-  });
-});
-
-describe("Shot Date", () => {
-  it("gives the weekday from the date", () => {
-    expect(formatShotDate("2024:07:20 14:03:00")).toBe("Saturday, 20 July 2024");
-  });
-
-  it("is empty for a value that is not an EXIF date", () => {
-    for (const bad of [undefined, "", "0000:00:00 00:00:00", "2024:13:01 00:00:00", "garbage"]) {
-      expect(formatShotDate(bad), String(bad)).toBe("");
-    }
-  });
-});
-
-describe("Postcard text", () => {
-  const tokyo = { gps: { latitude: 35.68, longitude: 139.76 }, shotDate: "Saturday, 20 July 2024" };
-
-  it("comes from the EXIF data when the user typed nothing", () => {
-    expect(postcardText({ ...tokyo, postcardEdits: {} }, cities)).toEqual({
-      location: "Tokyo, Japan",
-      shotDate: "Saturday, 20 July 2024",
-    });
-  });
-
-  it("shows typed text as typed, an empty box included", () => {
-    expect(postcardText({ ...tokyo, postcardEdits: { location: "home", shotDate: "" } }, cities)).toEqual({
-      location: "home",
-      shotDate: "",
-    });
-  });
-
-  it("has an empty Location before the city list loads", () => {
-    expect(postcardText({ ...tokyo, postcardEdits: {} }, null).location).toBe("");
   });
 });

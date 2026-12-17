@@ -7,71 +7,95 @@ import { RotateCcw, RotateCw, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { Separator } from "@/components/ui/separator";
 import { PhotoDropZone } from "@/components/photo-drop-zone";
 import { ThemeSwitch } from "@/components/theme-switch";
-import { CaptionSection } from "@/components/settings/caption-section";
+import { PaletteSection } from "@/components/settings/palette-section";
+import { TextBlockSection } from "@/components/settings/text-block-section";
 import { FrameSection } from "@/components/settings/frame-section";
 import { AspectRatioSection } from "@/components/settings/aspect-ratio-section";
 import { OutputSection } from "@/components/settings/output-section";
 import { LayoutSwitch } from "@/components/settings/layout-switch";
-import { PostcardSection } from "@/components/settings/postcard-section";
+import { TextBlockOverlay } from "@/components/text-block-overlay";
 
 import {
   DEFAULT_SETTINGS,
+  addPalette,
+  addTextBlock,
+  arrangementChanged,
   FULL,
-  type CaptionEdits,
-  type Exif,
+  PALETTE_ID,
+  layoutPreset,
+  usesLocation,
+  type FramePlan,
   type FrameSettings,
+  type Layout,
+  type PaletteItem,
   type Rotation,
+  type TextBlock,
 } from "@/lib/frame-plan";
+import { resetSettings as settingsForLayout } from "@/lib/text-blocks";
 import { createRenderer, type RenderJob, type Renderer } from "@/lib/renderer";
 import { fontFaceRulesInDocument, fontFacesFor } from "@/lib/font-faces";
 import { makeThumbnail, readExif, saveFile } from "@/lib/photo-files";
 import { FONTS, type Font } from "@/app/fonts";
 import { framedFileNames, zipName } from "@/lib/download-name";
-import { loadCities, postcardText, type Cities, type Gps } from "@/lib/location";
+import { loadCities, nearestLocation, type Cities } from "@/lib/location";
+import type { PhotoData } from "@/lib/photo-data";
 import { cn } from "@/lib/utils";
 import {
   MAX_BATCH_SIZE,
-  editCaption,
-  editPostcard,
+  blocksWithEdits,
+  dropTextEdits,
   fitToBatch,
   isHeic,
+  resetTextEdit,
   rotatePhoto,
   selectionAfterRemove,
-  type PostcardEdits,
+  setTextEdit,
 } from "@/lib/batch";
 
 /** A Photo in the Batch. Only the file reference and a small thumbnail stay in memory. */
 interface BatchPhoto {
   id: string;
   file: File;
-  exif: Exif;
+  data: PhotoData;
   thumbnailUrl: string;
   rotation: Rotation;
-  captionEdits: CaptionEdits;
-  gps: Gps | null;
-  shotDate: string; // from the EXIF data
-  postcardEdits: PostcardEdits;
+  /** Text Edits by Text Block id (see GLOSSARY.md). */
+  textEdits: Record<string, string>;
 }
 const MAX_PREVIEW_WIDTH = 2160;
 const DEFAULT_DOWNLOAD_WIDTH = "1080";
-const DEFAULT_FONT: Font = "sans";
 const REDUCED_NOTICE = "A bigger Framed Photo is past the canvas limit of this browser.";
 
 /** The per-Photo part of a render job. */
-const photoJob = (p: BatchPhoto, cities: Cities | null) => ({
+const photoJob = (p: BatchPhoto, cities: Cities | null, settings: FrameSettings) => ({
+  settings: { ...settings, textBlocks: blocksWithEdits(settings.textBlocks, p.textEdits) },
   file: p.file,
-  exif: p.exif,
+  data: p.data,
   rotation: p.rotation,
-  captionEdits: p.captionEdits,
-  postcardText: postcardText(p, cities),
+  location: cities && p.data.gps ? nearestLocation(cities, p.data.gps) : "",
 });
 
-/** The @font-face rules of a Font, for the render worker. Browser only. */
-const fontFacesOf = (font: Font) => fontFacesFor(FONTS[font].font.style.fontFamily, fontFaceRulesInDocument());
+/** The @font-face rules of each Font the Text Blocks use, for the render worker. Browser only. */
+function fontFacesOf(blocks: readonly TextBlock[]) {
+  const rules = [...fontFaceRulesInDocument()];
+  return Object.fromEntries(
+    [...new Set(blocks.map((b) => b.font))].map((key) => [key, fontFacesFor(FONTS[key as Font].font.style.fontFamily, rules)]),
+  );
+}
 
 // Preview render width: the column's width in device pixels, rounded up to a step so small resizes do not re-render.
 const PREVIEW_WIDTH_STEP = 120;
@@ -91,18 +115,31 @@ export default function FramePage() {
   const photo = selected?.file ?? null;
   const [settings, setSettings] = useState<FrameSettings>(DEFAULT_SETTINGS);
   const updateSettings = (change: Partial<FrameSettings>) => setSettings((s) => ({ ...s, ...change }));
-  const isPostcard = settings.layout === "postcard";
-  // The city list for the Location (ADR 0002): it loads only for Postcard.
+  const updateBlock = (id: string, change: Partial<TextBlock>) =>
+    setSettings((s) => ({ ...s, textBlocks: s.textBlocks.map((b) => (b.id === id ? { ...b, ...change } : b)) }));
+  const updatePalette = (change: Partial<PaletteItem>) =>
+    setSettings((s) => ({ ...s, palette: s.palette && { ...s.palette, ...change } }));
+  // Picking a Layout replaces the Frame sides, the Text Blocks and the Palette; the Aspect Ratio and the colour stay.
+  const applyLayout = (layout: Layout) => setSettings((s) => ({ ...s, ...layoutPreset(layout) }));
+  // After the user changed the arrangement, the app asks before it replaces it.
+  const [pendingLayout, setPendingLayout] = useState<Layout | null>(null);
+  const changeLayout = (layout: Layout) => {
+    if (layout === settings.layout) return;
+    if (arrangementChanged(settings)) setPendingLayout(layout);
+    else applyLayout(layout);
+  };
+  // The city list for the Location (ADR 0002): it loads when a Text Block uses {Location}.
+  const needsLocation = usesLocation([...settings.textBlocks.map((b) => b.text), ...batch.flatMap((p) => Object.values(p.textEdits))]);
   const [cities, setCities] = useState<Cities | null>(null);
   // The text in the custom W:H field, or null when a preset is picked.
   const [customRatio, setCustomRatio] = useState<string | null>(null);
 
   // Preview
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewPlan, setPreviewPlan] = useState<FramePlan | null>(null);
   const [isUpdatingPreview, setIsUpdatingPreview] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [downloadWidth, setDownloadWidth] = useState(DEFAULT_DOWNLOAD_WIDTH);
-  const [font, setFont] = useState<Font>(DEFAULT_FONT);
   const [sizeNotice, setSizeNotice] = useState<string | null>(null);
   const [zipProgress, setZipProgress] = useState<{ current: number; total: number } | null>(null);
   const cancelZip = useRef(false);
@@ -125,12 +162,12 @@ export default function FramePage() {
   }, []);
 
   useEffect(() => {
-    if (!isPostcard || cities) return;
+    if (!needsLocation || cities) return;
     loadCities().then(setCities, (err) => {
       console.error("Error loading the city list:", err);
-      setNotices((n) => [...n, "The city list did not load, so type the Location for each photo."]);
+      setNotices((n) => [...n, "The city list did not load, so {Location} stays empty."]);
     });
-  }, [isPostcard, cities]);
+  }, [needsLocation, cities]);
 
   // One Photo at a time, so only one full-size decode is in memory and the page stays responsive.
   const addPhotos = async (picked: File[]) => {
@@ -149,11 +186,10 @@ export default function FramePage() {
         const added: BatchPhoto = {
           id: String(nextId.current++),
           file,
-          ...(await readExif(file)),
+          data: await readExif(file),
           thumbnailUrl,
           rotation: 0,
-          captionEdits: {},
-          postcardEdits: {},
+          textEdits: {},
         };
         setBatch((b) => [...b, added]);
         setSelectedId((id) => id ?? added.id);
@@ -186,10 +222,9 @@ export default function FramePage() {
     }
   };
 
-  // Reset: every shared setting back to its default; the Batch and per-Photo edits stay. One render, so one Preview update.
+  // Reset: every shared setting back to its default, with the Text Blocks of the current Layout; the Batch and per-Photo edits stay. One render, so one Preview update.
   const resetSettings = () => {
-    setSettings(DEFAULT_SETTINGS);
-    setFont(DEFAULT_FONT);
+    setSettings((s) => settingsForLayout(s));
     setCustomRatio(null);
     setDownloadWidth(DEFAULT_DOWNLOAD_WIDTH);
     setSizeNotice(null);
@@ -197,14 +232,6 @@ export default function FramePage() {
 
   const rotateSelected = (by: -90 | 90) => {
     if (selectedId) setBatch((b) => rotatePhoto(b, selectedId, by));
-  };
-
-  const editSelectedCaption = (change: CaptionEdits) => {
-    if (selectedId) setBatch((b) => editCaption(b, selectedId, change));
-  };
-
-  const editSelectedPostcard = (change: PostcardEdits) => {
-    if (selectedId) setBatch((b) => editPostcard(b, selectedId, change));
   };
 
   // Preview: render in the worker; only the newest request may update the Preview.
@@ -216,9 +243,10 @@ export default function FramePage() {
     setIsUpdatingPreview(true);
 
     renderer
-      .render({ ...photoJob(selected, cities), settings, outputWidth: previewWidth, fontFaces: fontFacesOf(font) })
-      .then(({ blob }) => {
+      .render({ ...photoJob(selected, cities, settings), outputWidth: previewWidth, fontFaces: fontFacesOf(settings.textBlocks) })
+      .then(({ blob, plan }) => {
         if (request !== latestRequest.current) return;
+        setPreviewPlan(plan);
         setError(null);
         // The Photo or the settings changed, so the last download notice is out of date.
         setSizeNotice(null);
@@ -235,18 +263,17 @@ export default function FramePage() {
       .finally(() => {
         if (request === latestRequest.current) setIsUpdatingPreview(false);
       });
-  }, [selected, settings, previewWidth, font, cities]);
+  }, [selected, settings, previewWidth, cities]);
 
-  // A download right after the switch to Postcard waits for the city list, so the Location is not left out.
+  // A download right after a Text Block gets {Location} waits for the city list, so the Location is not left out.
   // A failed load already shows a notice; the download then goes on with the typed Locations only.
-  const citiesForDownload = async () => (isPostcard ? (cities ?? (await loadCities().catch(() => null))) : null);
+  const citiesForDownload = async () => (needsLocation ? (cities ?? (await loadCities().catch(() => null))) : null);
 
   // Download: render again at full download width.
   const downloadJob = (p: BatchPhoto, list: Cities | null): RenderJob => ({
-    ...photoJob(p, list),
-    settings,
+    ...photoJob(p, list, settings),
     outputWidth: downloadWidth === FULL ? FULL : Number(downloadWidth),
-    fontFaces: fontFacesOf(font),
+    fontFaces: fontFacesOf(settings.textBlocks),
   });
 
   const handleDownload = async () => {
@@ -324,13 +351,15 @@ export default function FramePage() {
           {photo ? (
             <>
               <figure className="relative flex items-center justify-center rounded-xl bg-muted p-4 lg:min-h-0 lg:flex-1 lg:p-8">
-                {previewUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element -- a local blob URL; next/image adds nothing here
-                  <img
-                    src={previewUrl}
-                    alt="Preview of the Framed Photo"
-                    className="h-auto max-h-[75vh] w-auto max-w-full object-contain shadow-lg lg:max-h-full"
-                  />
+                {previewUrl && previewPlan ? (
+                  <TextBlockOverlay plan={previewPlan} onMove={(id, move) => (id === PALETTE_ID ? updatePalette(move) : updateBlock(id, move))}>
+                    {/* eslint-disable-next-line @next/next/no-img-element -- a local blob URL; next/image adds nothing here */}
+                    <img
+                      src={previewUrl}
+                      alt="Preview of the Framed Photo"
+                      className="h-auto max-h-[75vh] w-auto max-w-full object-contain shadow-lg lg:max-h-full"
+                    />
+                  </TextBlockOverlay>
                 ) : (
                   <div className="aspect-square w-full max-w-md" />
                 )}
@@ -391,26 +420,23 @@ export default function FramePage() {
 
         {/* Settings panel: right on a desktop, after the Preview on a phone */}
         <aside className="flex flex-col gap-6 rounded-xl border bg-card p-4 text-card-foreground lg:overflow-y-auto lg:[scrollbar-width:none]">
-          <LayoutSwitch layout={settings.layout} onLayoutChange={(layout) => updateSettings({ layout })} />
-          {isPostcard ? (
-            <PostcardSection
-              settings={settings}
-              onSettingsChange={updateSettings}
-              font={font}
-              onFontChange={setFont}
-              postcardText={selected && postcardText(selected, cities)}
-              onPostcardEdit={editSelectedPostcard}
-            />
-          ) : (
-            <CaptionSection
-              settings={settings}
-              onSettingsChange={updateSettings}
-              font={font}
-              onFontChange={setFont}
-              selectedPhoto={selected}
-              onCaptionEdit={editSelectedCaption}
-            />
-          )}
+          <LayoutSwitch layout={settings.layout} onLayoutChange={changeLayout} />
+          <TextBlockSection
+            blocks={settings.textBlocks}
+            onBlockChange={updateBlock}
+            onAdd={() => setSettings((s) => ({ ...s, textBlocks: addTextBlock(s.textBlocks) }))}
+            onDelete={(id) => {
+              setSettings((s) => ({ ...s, textBlocks: s.textBlocks.filter((b) => b.id !== id) }));
+              setBatch((b) => dropTextEdits(b, id));
+            }}
+            edits={selected?.textEdits ?? null}
+            onEdit={(blockId, text) => selectedId && setBatch((b) => setTextEdit(b, selectedId, blockId, text))}
+            onResetEdit={(blockId) => selectedId && setBatch((b) => resetTextEdit(b, selectedId, blockId))}
+          />
+          <PaletteSection
+            shown={settings.palette !== null}
+            onShownChange={(shown) => setSettings((s) => ({ ...s, palette: shown ? addPalette() : null }))}
+          />
           <Separator />
           <FrameSection settings={settings} onSettingsChange={updateSettings} />
           <Separator />
@@ -441,6 +467,21 @@ export default function FramePage() {
           </Button>
         </aside>
       </div>
+
+      <AlertDialog open={pendingLayout !== null} onOpenChange={(open) => !open && setPendingLayout(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Replace your arrangement?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Picking another Layout replaces the Frame sides and all the Text Blocks. Your changes to them are lost.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => pendingLayout && applyLayout(pendingLayout)}>Replace</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <footer className="px-4 pb-4 text-xs text-muted-foreground lg:px-6">
         Location names from{" "}

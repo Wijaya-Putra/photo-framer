@@ -1,13 +1,17 @@
 // Web Worker: decodes the Photo and draws a Frame Plan off the main thread (ADR 0001).
-// No layout or Caption rules here; they all live in the Frame Plan.
-import { planFrame, type FramePlan, type PlanInput } from "./frame-plan";
+// No layout or Text Block rules here; they all live in the Frame Plan.
+import { planFrame, type FramePlan, type MeasureText, type PlanInput } from "./frame-plan";
 import { facesForText, type FontFaceSource } from "./font-faces";
 import { palette } from "./palette";
 
-/** `fontFaces` are the @font-face rules of the Font, read from the page (see font-faces.ts). */
-export type RenderRequest = Omit<PlanInput, "photo"> & { id: number; file: File; fontFaces: FontFaceSource[] };
-/** `width` and `reduced` come from the Frame Plan, so the page can say when the canvas limit made the download smaller. */
-export type RenderResult = { blob: Blob; width: number; reduced: boolean };
+/** `fontFaces` are the @font-face rules of each Font the Text Blocks use, read from the page (see font-faces.ts). */
+export type RenderRequest = Omit<PlanInput, "photo" | "measure"> & {
+  id: number;
+  file: File;
+  fontFaces: Record<string, FontFaceSource[]>;
+};
+/** `width` and `reduced` come from the Frame Plan, so the page can say when the canvas limit made the download smaller. `plan` gives the page the places of the Text Blocks. */
+export type RenderResult = { blob: Blob; width: number; reduced: boolean; plan: FramePlan };
 export type RenderResponse = ({ id: number } & RenderResult) | { id: number; error: string };
 
 // Structured clone gives a new File object per message, so compare by content identity.
@@ -34,7 +38,7 @@ const workerFonts = (self as unknown as { fonts: FontFaceSet }).fonts;
 const fontLoads = new Map<string, Promise<unknown>>();
 
 /**
- * Loads the faces the Caption text needs, so the first draw never uses a fallback font. Returns the family.
+ * Loads the faces the text of one Font needs, so the first draw never uses a fallback font. Returns the family.
  * A character that no face covers (Japanese in the Script font, say) still draws in the generic sans-serif.
  */
 async function loadFont(fontFaces: FontFaceSource[], text: string): Promise<string> {
@@ -65,7 +69,20 @@ async function loadFont(fontFaces: FontFaceSource[], text: string): Promise<stri
 const font = (family: string, bold: boolean, size: number) =>
   `${bold ? "bold " : ""}${size}px "${family}", sans-serif`;
 
-function draw(plan: FramePlan, bitmap: ImageBitmap, family: string): OffscreenCanvas {
+/** Loads the faces of every Font the plan uses, and returns the family of each. */
+async function loadFonts(plan: FramePlan, fontFaces: RenderRequest["fontFaces"]): Promise<Record<string, string>> {
+  const textOf: Record<string, string> = {};
+  for (const b of plan.textBlocks) textOf[b.font] = (textOf[b.font] ?? "") + b.runs.map((r) => r.text).join("");
+  const families: Record<string, string> = {};
+  await Promise.all(
+    Object.entries(textOf).map(async ([key, text]) => {
+      families[key] = await loadFont(fontFaces[key] ?? [], text);
+    }),
+  );
+  return families;
+}
+
+function draw(plan: FramePlan, bitmap: ImageBitmap, families: Record<string, string>): OffscreenCanvas {
   const canvas = new OffscreenCanvas(plan.width, plan.height);
   const ctx = canvas.getContext("2d")!;
   ctx.fillStyle = plan.frameColor;
@@ -83,29 +100,18 @@ function draw(plan: FramePlan, bitmap: ImageBitmap, family: string): OffscreenCa
 
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
-  for (const line of plan.lines) {
-    ctx.fillStyle = line.color;
-    ctx.font = font(family, false, line.fontSize);
-    const prefixWidth = ctx.measureText(line.prefix).width;
-    ctx.font = font(family, line.bold, line.fontSize);
-    const textWidth = ctx.measureText(line.text).width;
-    const x = (plan.width - prefixWidth - textWidth) / 2;
-
-    ctx.font = font(family, false, line.fontSize);
-    ctx.fillText(line.prefix, x, line.y);
-    ctx.font = font(family, line.bold, line.fontSize);
-    ctx.fillText(line.text, x + prefixWidth, line.y);
-  }
-
-  // Postcard: each line turns 90° clockwise about its start, so the tops of its letters face the right edge.
-  ctx.textBaseline = "top";
-  for (const line of plan.verticalLines) {
+  for (const block of plan.textBlocks) {
+    // Turn about the start of the baseline, then draw the runs one after the other.
     ctx.save();
-    ctx.translate(line.x, line.y);
-    ctx.rotate(Math.PI / 2);
-    ctx.fillStyle = line.color;
-    ctx.font = font(family, line.bold, line.fontSize);
-    ctx.fillText(line.text, 0, 0, line.maxLength);
+    ctx.translate(block.origin.x, block.origin.y);
+    ctx.rotate((block.rotation * Math.PI) / 180);
+    ctx.fillStyle = block.color;
+    let x = 0;
+    for (const run of block.runs) {
+      ctx.font = font(families[block.font], run.bold, block.size);
+      ctx.fillText(run.text, x, 0);
+      x += ctx.measureText(run.text).width;
+    }
     ctx.restore();
   }
   for (const swatch of plan.swatches) {
@@ -136,14 +142,20 @@ async function render(request: RenderRequest) {
   try {
     const bitmap = await decode(file);
     const input = { ...rest, photo: { width: bitmap.width, height: bitmap.height } };
-    let plan = planFrame(input);
-    // The Palette needs the crop from the plan; the crop does not depend on the Palette, so a second plan places it.
-    if (rest.settings.layout === "postcard") plan = planFrame({ ...input, palette: paletteOf(bitmap, plan.source) });
+    // The first plan finds the crop (for the Palette) and the Fonts. A measure of 0 keeps every Text Block that fits its side across.
+    const first = planFrame({ ...input, measure: () => 0 });
+    const families = await loadFonts(first, fontFaces);
+    // The Palette needs the crop from the plan; the crop does not depend on the Palette, so the second plan places it.
+    const colors = rest.settings.palette ? paletteOf(bitmap, first.source) : undefined;
+    const scratch = new OffscreenCanvas(1, 1).getContext("2d")!;
+    const measure: MeasureText = (run, key, size) => {
+      scratch.font = font(families[key] ?? "sans-serif", run.bold, size);
+      return scratch.measureText(run.text).width;
+    };
     // Canvas export writes no EXIF data, so no GPS location leaks.
-    const text = [...plan.lines.map((l) => l.prefix + l.text), ...plan.verticalLines.map((l) => l.text)].join("");
-    const family = await loadFont(fontFaces, text);
-    const blob = await draw(plan, bitmap, family).convertToBlob({ type: "image/jpeg", quality: 0.92 });
-    response = { id, blob, width: plan.width, reduced: plan.reduced };
+    const plan = planFrame({ ...input, palette: colors, measure });
+    const blob = await draw(plan, bitmap, families).convertToBlob({ type: "image/jpeg", quality: 0.92 });
+    response = { id, blob, width: plan.width, reduced: plan.reduced, plan };
   } catch (error) {
     response = { id, error: error instanceof Error ? error.message : String(error) };
   }
