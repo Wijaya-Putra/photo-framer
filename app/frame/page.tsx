@@ -31,10 +31,13 @@ import { TextBlockOverlay } from "@/components/text-block-overlay";
 
 import {
   DEFAULT_SETTINGS,
+  addPalette,
+  addTextBlock,
   arrangementChanged,
   FULL,
   PALETTE_ID,
   layoutPreset,
+  usesLocation,
   type FramePlan,
   type FrameSettings,
   type Layout,
@@ -42,7 +45,7 @@ import {
   type Rotation,
   type TextBlock,
 } from "@/lib/frame-plan";
-import { addPalette, addTextBlock, resetSettings as settingsAfterReset } from "@/lib/text-blocks";
+import { resetSettings as settingsForLayout } from "@/lib/text-blocks";
 import { createRenderer, type RenderJob, type Renderer } from "@/lib/renderer";
 import { fontFaceRulesInDocument, fontFacesFor } from "@/lib/font-faces";
 import { makeThumbnail, readExif, saveFile } from "@/lib/photo-files";
@@ -126,7 +129,7 @@ export default function FramePage() {
     else applyLayout(layout);
   };
   // The city list for the Location (ADR 0002): it loads when a Text Block uses {Location}.
-  const usesLocation = [...settings.textBlocks.map((b) => b.text), ...batch.flatMap((p) => Object.values(p.textEdits))].some((t) => t.includes("{Location"));
+  const needsLocation = usesLocation([...settings.textBlocks.map((b) => b.text), ...batch.flatMap((p) => Object.values(p.textEdits))]);
   const [cities, setCities] = useState<Cities | null>(null);
   // The text in the custom W:H field, or null when a preset is picked.
   const [customRatio, setCustomRatio] = useState<string | null>(null);
@@ -159,12 +162,12 @@ export default function FramePage() {
   }, []);
 
   useEffect(() => {
-    if (!usesLocation || cities) return;
+    if (!needsLocation || cities) return;
     loadCities().then(setCities, (err) => {
       console.error("Error loading the city list:", err);
       setNotices((n) => [...n, "The city list did not load, so {Location} stays empty."]);
     });
-  }, [usesLocation, cities]);
+  }, [needsLocation, cities]);
 
   // One Photo at a time, so only one full-size decode is in memory and the page stays responsive.
   const addPhotos = async (picked: File[]) => {
@@ -221,7 +224,7 @@ export default function FramePage() {
 
   // Reset: every shared setting back to its default, with the Text Blocks of the current Layout; the Batch and per-Photo edits stay. One render, so one Preview update.
   const resetSettings = () => {
-    setSettings((s) => settingsAfterReset(s));
+    setSettings((s) => settingsForLayout(s));
     setCustomRatio(null);
     setDownloadWidth(DEFAULT_DOWNLOAD_WIDTH);
     setSizeNotice(null);
@@ -264,7 +267,7 @@ export default function FramePage() {
 
   // A download right after a Text Block gets {Location} waits for the city list, so the Location is not left out.
   // A failed load already shows a notice; the download then goes on with the typed Locations only.
-  const citiesForDownload = async () => (usesLocation ? (cities ?? (await loadCities().catch(() => null))) : null);
+  const citiesForDownload = async () => (needsLocation ? (cities ?? (await loadCities().catch(() => null))) : null);
 
   // Download: render again at full download width.
   const downloadJob = (p: BatchPhoto, list: Cities | null): RenderJob => ({

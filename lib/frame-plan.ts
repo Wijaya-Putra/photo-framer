@@ -93,7 +93,7 @@ export function layoutPreset(layout: Layout): Pick<FrameSettings, "layout" | "fr
         block({ id: "shotDate", side: "right", inset: atBase(82), size: atBase(18), text: "{ShotDate}", rotation: 90, align: "start" }),
       ],
       // Bottom right of the right column: squares of a fifth of the column, 26 px from the right edge.
-      palette: { side: "right", inset: atBase(26), margin: 0, align: "end", size: atBase(57.2) },
+      palette: { side: "right", inset: atBase(26), margin: 0, align: "end", size: atBase(57.3) },
     };
   }
   if (layout === "instant") {
@@ -142,12 +142,35 @@ export function layoutPreset(layout: Layout): Pick<FrameSettings, "layout" | "fr
     layout,
     frame: { top: atBase(26), right: atBase(26), bottom: atBase(108), left: atBase(26) },
     textBlocks: [
-      block({ id: "camera", side: "bottom", inset: atBase(47), size: atBase(26), text: "Shot on **{Make} {Model}**" }),
-      block({ id: "exposure", side: "bottom", inset: atBase(22), size: atBase(16), text: "{Focal}  {Aperture}  {Shutter}  {ISO}" }),
+      block({ id: "camera", side: "bottom", inset: atBase(48), size: atBase(26), text: "Shot on **{Make} {Model}**" }),
+      block({ id: "exposure", side: "bottom", inset: atBase(23), size: atBase(16), text: "{Focal}  {Aperture}  {Shutter}  {ISO}" }),
     ],
     palette: null,
   };
 }
+
+/** The Text Blocks with one more: a small line at the bottom, with an id no other Text Block has. */
+export function addTextBlock(blocks: readonly TextBlock[]): TextBlock[] {
+  let n = blocks.length + 1;
+  while (blocks.some((b) => b.id === `text-${n}`)) n++;
+  const added: TextBlock = {
+    id: `text-${n}`,
+    side: "bottom",
+    inset: atBase(8),
+    margin: 0,
+    align: "center",
+    text: "New text",
+    font: "sans",
+    size: atBase(16),
+    color: "auto",
+    weight: "regular",
+    rotation: 0,
+  };
+  return [...blocks, added];
+}
+
+/** A Palette at the bottom right of the bottom Frame side, small enough for any Layout. */
+export const addPalette = (): PaletteItem => ({ side: "bottom", inset: atBase(8), margin: atBase(26), align: "end", size: atBase(24) });
 
 /** True when the user changed the Frame sides, the Text Blocks or the Palette since the Layout was picked. */
 export function arrangementChanged(settings: FrameSettings): boolean {
@@ -336,8 +359,8 @@ function photoWidthAt(width: number, frame: FrameSides) {
   return width - left - right;
 }
 
-// A line of text of size s is ceil(1.2 s) px high; its baseline is round(0.9 s) px below the top, so the rest is room for descenders.
-const lineHeight = (size: number) => Math.ceil(size * 1.2);
+// A line of text of size s is round(1.2 s) px high (2 px at least, so a 1 px side shows no text); its baseline is round(0.9 s) px below the top, so the rest is room for descenders.
+const lineHeight = (size: number) => Math.max(2, Math.round(size * 1.2));
 const ascent = (size: number) => Math.round(size * 0.9);
 
 /** Width of one run of text in px. */
@@ -347,6 +370,9 @@ const estimateText: MeasureText = (run, _font, size) => run.text.length * size *
 
 /** The names that a Field can have. */
 export const FIELD_NAMES = [...PHOTO_FIELDS, "ShotDate", "Location", "ShutterCount"] as const;
+
+/** True when one of the texts has the {Location} Field, so the city list must load. */
+export const usesLocation = (texts: readonly string[]) => texts.some((t) => t.includes("{Location}"));
 
 /** The value of a Field ("" with no data), or undefined for a name or format that no Field has. */
 function fieldValue(name: string, format: string | undefined, { data, location = "" }: Pick<PlanInput, "data" | "location">) {
@@ -516,10 +542,12 @@ function placeBox(b: BlockPlace, strip: Rect, width: number, box: { width: numbe
   const inset = Math.min(px(b.inset), thickness - 1);
   const margin = px(b.margin);
   const room = length - 2 * margin;
-  const along0 = (horizontal ? strip.x : strip.y) + margin;
+  const start = horizontal ? strip.x : strip.y;
+  const along0 = start + margin;
+  // `along` counts from the start of the side, as dropTextBlock gives it, and the margin only limits it.
   const alongPos =
     b.along !== undefined
-      ? along0 + Math.max(0, Math.min(px(b.along), room - boxAlong))
+      ? start + Math.max(margin, Math.min(px(b.along), margin + room - boxAlong))
       : along0 + (b.align === "start" ? 0 : b.align === "center" ? Math.round((room - boxAlong) / 2) : room - boxAlong);
   const acrossPos = {
     top: strip.y + inset,

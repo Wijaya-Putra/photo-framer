@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS, layoutPreset } from "./frame-plan";
-import { addTextBlock, insertAtCursor, resetSettings } from "./text-blocks";
+import { DEFAULT_SETTINGS, addTextBlock, layoutPreset } from "./frame-plan";
+import { insertAtCursor, resetSettings } from "./text-blocks";
 
 describe("insertAtCursor", () => {
   it("puts the insert at the cursor and moves the cursor after it", () => {

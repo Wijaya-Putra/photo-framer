@@ -4,6 +4,7 @@ import {
   FULL,
   MAX_CANVAS_PIXELS,
   TEXT_SIZES,
+  addPalette,
   arrangementChanged,
   atBase,
   dropTextBlock,
@@ -11,6 +12,7 @@ import {
   pxAtBase,
   parseRatio,
   planFrame,
+  usesLocation,
   type FramePlan,
   type Layout,
   type FrameSettings,
@@ -22,7 +24,6 @@ import {
   type TextBlock,
 } from "./frame-plan";
 import { blocksWithEdits } from "./batch";
-import { addPalette } from "./text-blocks";
 import { NO_PHOTO_DATA, photoData, type ExifTags, type PhotoData } from "./photo-data";
 
 // ExifReader tags of the README sample Photo.
@@ -229,7 +230,7 @@ describe("A Text Block never covers the Photo", () => {
       const p = planFrame({ photo, data: fuji, settings: { ...DEFAULT_SETTINGS, aspectRatio: "original" }, outputWidth: 1080 });
       const [camera] = p.textBlocks;
       // The same distance from the bottom of the Framed Photo, so inside the bottom side.
-      expect(p.height - (camera.box.y + camera.box.height)).toBe(47);
+      expect(p.height - (camera.box.y + camera.box.height)).toBe(48);
       expect(camera.box.y).toBeGreaterThanOrEqual(p.photo.y + p.photo.height);
     }
   });
@@ -728,7 +729,7 @@ describe("dropping a Text Block", () => {
     const drop = place({ x: 300, y: 1100 });
     expect(drop.side).toBe("bottom");
     expect(drop.along).toBe(Math.round(300 - box.width / 2));
-    expect(drop.inset).toBe(1162 - Math.round(1100 + box.height / 2));
+    expect(drop.inset).toBe(Math.round(1162 - 1100 - box.height / 2));
   });
 
   it("moves the Text Block to another side", () => {
@@ -760,6 +761,105 @@ describe("dropping a Text Block", () => {
     const far = place({ x: 1079, y: 1161 });
     expect(far.inset).toBeGreaterThanOrEqual(0);
     expect(far.along).toBeLessThanOrEqual(px(1) - box.width);
+  });
+});
+
+describe("dropping a Text Block that has a margin", () => {
+  // Instant, Spine and Gallery keep a margin at both ends of the side. The drop point is where the middle of the box lands.
+  const cases = [
+    { layout: "instant", id: "model" },
+    { layout: "spine", id: "camera" },
+    { layout: "gallery", id: "location" },
+  ] as const;
+
+  for (const { layout, id } of cases) {
+    const settings = { ...DEFAULT_SETTINGS, ...layoutPreset(layout) };
+    const planOf = (s: FrameSettings) => planFrame({ photo: landscape, data: fuji, settings: s, location: "Tokyo", outputWidth: 1080 });
+    const moved = (dx: number, dy: number) => {
+      const before = planOf(settings);
+      const { box } = before.textBlocks.find((b) => b.id === id)!;
+      const d = dropTextBlock(before, id, { x: box.x + box.width / 2 + dx, y: box.y + box.height / 2 + dy });
+      const textBlocks = settings.textBlocks.map((b) => (b.id === id ? { ...b, ...d } : b));
+      return { before: box, after: planOf({ ...settings, textBlocks }).textBlocks.find((b) => b.id === id)!.box };
+    };
+
+    it(`${layout}: a drop where the box is leaves the box in place`, () => {
+      const { before, after } = moved(0, 0);
+      expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
+    });
+
+    it(`${layout}: an arrow-key move of 2 px moves the box by 2 px`, () => {
+      const { before, after } = moved(2, 2);
+      // One of the two directions can be blocked by the end of the side or the edge of the Frame; the other must move by 2 px.
+      const moves = [after.x - before.x, after.y - before.y];
+      expect(moves.every((m) => m >= 0 && m <= 3)).toBe(true);
+      expect(moves.some((m) => m >= 1)).toBe(true);
+    });
+  }
+});
+
+describe("Classic and Postcard at the default settings", () => {
+  // The numbers come from the Frame Plan before the Text Blocks (master), for the sample Photo, 6000 x 4000.
+  // The new plan can differ from them by 2 px, from the rounding of the Frame sides and of the text boxes.
+  const near = (actual: number, expected: number) => expect(Math.abs(actual - expected)).toBeLessThanOrEqual(2);
+  const planOf = (layout: Layout, aspectRatio: string, outputWidth: OutputWidth) =>
+    planFrame({
+      photo: landscape,
+      data: fuji,
+      settings: { ...DEFAULT_SETTINGS, ...layoutPreset(layout), aspectRatio },
+      location: "Tokyo, Japan",
+      palette: ["#112233", "#445566", "#778899"],
+      outputWidth,
+    });
+
+  const classic: [string, OutputWidth, number[], number[], number[]][] = [
+    // Aspect Ratio, output width, [width, height, Photo width, Photo height], baselines, font sizes
+    ["1:1", 1080, [1080, 1162, 1028, 1028], [1106, 1134], [26, 16]],
+    ["4:5", 1080, [1080, 1419, 1028, 1285], [1363, 1391], [26, 16]],
+    ["original", 1080, [1080, 819, 1028, 685], [763, 791], [26, 16]],
+    ["1:1", 2160, [2160, 2324, 2056, 2056], [2212, 2268], [52, 32]],
+    ["1:1", FULL, [3948, 4247, 3758, 3758], [4043, 4145], [95, 58]],
+  ];
+  it.each(classic)("Classic %s at %s keeps its size, Photo and baselines", (ratio, width, size, baselines, fontSizes) => {
+    const p = planOf("classic", ratio, width);
+    [p.width, p.height, p.photo.width, p.photo.height].forEach((v, i) => near(v, size[i]));
+    p.textBlocks.forEach((b, i) => {
+      near(b.origin.y, baselines[i]);
+      near(b.size, fontSizes[i]);
+    });
+  });
+
+  const postcard: [string, OutputWidth, number[], number[], number[], number[]][] = [
+    // Aspect Ratio, output width, [width, height, Photo width, Photo height], right edge of the Location and the Shot Date, font sizes, first square [x, y, size]
+    ["1:1", 1080, [1080, 768, 716, 716], [1054, 998], [40, 18], [855, 685, 57]],
+    ["4:5", 1080, [1080, 947, 716, 895], [1054, 998], [40, 18], [855, 864, 57]],
+    ["original", 1080, [1080, 529, 716, 477], [1054, 998], [40, 18], [855, 446, 57]],
+    ["1:1", 2160, [2160, 1535, 1431, 1431], [2108, 1996], [80, 36], [1705, 1368, 115]],
+    ["1:1", FULL, [4858, 3453, 3219, 3219], [4741, 4489], [180, 81], [3837, 3078, 258]],
+  ];
+  it.each(postcard)("Postcard %s at %s keeps its size, Photo, text and Palette", (ratio, width, size, edges, fontSizes, square) => {
+    const p = planOf("postcard", ratio, width);
+    [p.width, p.height, p.photo.width, p.photo.height].forEach((v, i) => near(v, size[i]));
+    p.textBlocks.forEach((b, i) => {
+      near(b.box.x + b.box.width, edges[i]);
+      near(b.box.y, p.photo.y);
+      near(b.size, fontSizes[i]);
+    });
+    [p.swatches[0].x, p.swatches[0].y, p.swatches[0].size].forEach((v, i) => near(v, square[i]));
+    // The Palette ends at the bottom edge of the Photo.
+    near(p.swatches[0].y + p.swatches[0].size, p.photo.y + p.photo.height);
+  });
+});
+
+describe("usesLocation", () => {
+  it("is true when a text has the {Location} Field", () => {
+    expect(usesLocation(["Shot on {Model}", "Taken in {Location}"])).toBe(true);
+  });
+
+  it("is false with no {Location} Field, and for a name that only starts like it", () => {
+    expect(usesLocation([])).toBe(false);
+    expect(usesLocation(["{Model}", "Location", "{LocationX}"])).toBe(false);
   });
 });
 

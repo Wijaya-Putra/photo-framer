@@ -2,14 +2,8 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { SizeSlider } from "@/components/size-slider";
-import type { FrameSettings, Side } from "@/lib/frame-plan";
-
-const SIDES: { side: Side; label: string }[] = [
-  { side: "top", label: "Top" },
-  { side: "right", label: "Right" },
-  { side: "bottom", label: "Bottom" },
-  { side: "left", label: "Left" },
-];
+import { SIDES } from "@/components/settings/sides";
+import type { FrameSettings } from "@/lib/frame-plan";
 
 const FRAME_PRESETS = [
   { value: "#ffffff", label: "White" },
@@ -53,7 +47,7 @@ export function FrameSection({ settings, onSettingsChange }: FrameSectionProps) 
             />
           </div>
         </Field>
-        {SIDES.map(({ side, label }) => (
+        {SIDES.map(({ value: side, label }) => (
           <SizeSlider
             key={side}
             label={`${label} of the Frame`}

@@ -9,6 +9,7 @@ import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/componen
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FontSelect } from "@/components/settings/font-select";
+import { SIDES } from "@/components/settings/sides";
 import { SizeSelect } from "@/components/size-select";
 import type { Font } from "@/app/fonts";
 import { FIELD_NAMES, type TextBlock } from "@/lib/frame-plan";
@@ -23,7 +24,6 @@ const DATE_FORMATS = [
   { label: "Day only", insert: "{ShotDate:dd}" },
 ];
 
-const SIDES = ["top", "right", "bottom", "left"].map((value) => ({ value, label: value[0].toUpperCase() + value.slice(1) }));
 const ALIGNS = [
   { value: "start", label: "Start" },
   { value: "center", label: "Centre" },
