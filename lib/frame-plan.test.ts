@@ -659,6 +659,22 @@ describe("Fields", () => {
     expect(field("#{ShotDate:dd}")).toBe("#20");
   });
 
+  it("gives the Shutter Count, or its last digits with leading zeros", () => {
+    const counted = { ...pro, shutterCount: 12345 };
+    expect(field("{ShutterCount}", counted)).toBe("12345");
+    expect(field("{ShutterCount:3}", counted)).toBe("345");
+    expect(field("{ShutterCount:3}", { ...pro, shutterCount: 46 })).toBe("046");
+    expect(field("#{ShutterCount:6}", counted)).toBe("#012345");
+    expect(field("{ShutterCount:x}", counted)).toBe("{ShutterCount:x}");
+  });
+
+  it("leaves out a Text Block with a Shutter Count Field when the Photo has no Shutter Count", () => {
+    expect(field("{ShutterCount}", pro)).toBeNull();
+    expect(field("#{ShutterCount}-", pro)).toBeNull();
+    expect(field("{Model} #{ShutterCount}", pro)).toBeNull();
+    expect(field("{Model}", pro)).toBe("X-Pro3");
+  });
+
   it("fills in the Fields among other text", () => {
     expect(field("Shot on {Make} {Model} at {Aperture}", pro)).toBe("Shot on FUJIFILM X-Pro3 at f/2.8");
   });
