@@ -7,6 +7,16 @@ import { RotateCcw, RotateCw, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { Separator } from "@/components/ui/separator";
 import { PhotoDropZone } from "@/components/photo-drop-zone";
@@ -20,6 +30,7 @@ import { TextBlockOverlay } from "@/components/text-block-overlay";
 
 import {
   DEFAULT_SETTINGS,
+  arrangementChanged,
   FULL,
   layoutPreset,
   type FramePlan,
@@ -101,7 +112,14 @@ export default function FramePage() {
   const updateBlock = (id: string, change: Partial<TextBlock>) =>
     setSettings((s) => ({ ...s, textBlocks: s.textBlocks.map((b) => (b.id === id ? { ...b, ...change } : b)) }));
   // Picking a Layout replaces the Frame sides, the Text Blocks and the Palette; the Aspect Ratio and the colour stay.
-  const changeLayout = (layout: Layout) => setSettings((s) => ({ ...s, ...layoutPreset(layout) }));
+  const applyLayout = (layout: Layout) => setSettings((s) => ({ ...s, ...layoutPreset(layout) }));
+  // After the user changed the arrangement, the app asks before it replaces it.
+  const [pendingLayout, setPendingLayout] = useState<Layout | null>(null);
+  const changeLayout = (layout: Layout) => {
+    if (layout === settings.layout) return;
+    if (arrangementChanged(settings)) setPendingLayout(layout);
+    else applyLayout(layout);
+  };
   // The city list for the Location (ADR 0002): it loads when a Text Block uses {Location}.
   const usesLocation = [...settings.textBlocks.map((b) => b.text), ...batch.flatMap((p) => Object.values(p.textEdits))].some((t) => t.includes("{Location"));
   const [cities, setCities] = useState<Cities | null>(null);
@@ -437,6 +455,21 @@ export default function FramePage() {
           </Button>
         </aside>
       </div>
+
+      <AlertDialog open={pendingLayout !== null} onOpenChange={(open) => !open && setPendingLayout(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Replace your arrangement?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Picking another Layout replaces the Frame sides and all the Text Blocks. Your changes to them are lost.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => pendingLayout && applyLayout(pendingLayout)}>Replace</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <footer className="px-4 pb-4 text-xs text-muted-foreground lg:px-6">
         Location names from{" "}
