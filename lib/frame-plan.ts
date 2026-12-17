@@ -1,6 +1,6 @@
 import type { PostcardText } from "./location";
 
-// The Frame Plan: every rule for the Frame and the Caption, as a pure function with no pixels.
+// The Frame Plan: every rule for the Frame and the Text Blocks, as a pure function with no pixels.
 // The canvas renderer only draws what the plan says. See GLOSSARY.md for the terms.
 
 export const CAPTION_TAGS = [
@@ -19,24 +19,51 @@ export type Exif = Partial<Record<CaptionTag, string>>;
 /** The Layout of the whole Batch. */
 export type Layout = "classic" | "postcard";
 
+/** One side of the Frame. */
+export type Side = "top" | "right" | "bottom" | "left";
+
+/** The size of each Frame side, as a fraction of the output width. */
+export type FrameSides = Record<Side, number>;
+
+/** One piece of text on one Frame side. Sizes and distances are fractions of the output width. */
+export interface TextBlock {
+  id: string;
+  side: Side;
+  /** From the outer edge of the Frame side to the nearest edge of the text, so it stays on the Frame when the Photo is taller or shorter. */
+  inset: number;
+  /** Space kept free at both ends of the side, along it. */
+  margin: number;
+  /** Where the text sits along its side: start (left or top), center, or end (right or bottom). */
+  align: "start" | "center" | "end";
+  /** One line. `**bold**` makes bold runs; {Camera}, {Exposure}, {Location} and {ShotDate} show the data of each Photo. */
+  text: string;
+  /** The key of a Font in app/fonts.ts. */
+  font: string;
+  size: number;
+  /** "auto" is dark or light text, whichever reads better on the Frame colour; else "#rrggbb". */
+  color: string;
+  weight: "regular" | "bold";
+  /** Clockwise turn of the text: 90° reads top to bottom, 270° bottom to top. */
+  rotation: Rotation;
+}
+
+/** The Palette: a row of squares on the right Frame side. */
+// shortcut: the Palette only sits on the right side, bottom right; make it a movable item like a Text Block when #43 comes.
+export interface PaletteItem {
+  /** From the right edge of the Framed Photo to the right edge of the Palette. */
+  inset: number;
+}
+
 /** Shared settings. Every size is a fraction of the output width. */
 export interface FrameSettings {
   layout: Layout;
   aspectRatio: string; // "W:H", or ORIGINAL for the Aspect Ratio of the Photo itself
   frameColor: string; // "#rrggbb"
   visibleTags: readonly CaptionTag[];
-  frameWidth: number; // width of the Frame at the top, left and right
-  bottomPadding: number; // space below the last Caption line
-  cameraFontSize: number;
-  exposureFontSize: number;
-  textGap: number; // from the Photo to the first Caption line
-  lineGap: number; // from the Camera Line to the Exposure Line
-  locationFontSize: number; // Postcard only
-  shotDateFontSize: number; // Postcard only
+  frame: FrameSides;
+  textBlocks: TextBlock[];
+  palette: PaletteItem | null;
 }
-
-/** The Aspect Ratio value for Original: the Aspect Ratio of the Photo itself, with no crop. */
-export const ORIGINAL = "original";
 
 /** The width the px values below were designed at. */
 export const BASE_WIDTH = 1080;
@@ -45,22 +72,52 @@ export const atBase = (px: number) => px / BASE_WIDTH;
 /** The px size at BASE_WIDTH of a fraction of the output width. */
 export const pxAtBase = (fraction: number) => Math.round(fraction * BASE_WIDTH);
 
+/** The Aspect Ratio value for Original: the Aspect Ratio of the Photo itself, with no crop. */
+export const ORIGINAL = "original";
+
 /** Text sizes in px at a 1080 px wide Framed Photo, for the size dropdowns. */
 export const TEXT_SIZES = [12, 14, 16, 18, 20, 22, 24, 26, 28, 32, 36, 40];
 
+const block = (b: Partial<TextBlock> & Pick<TextBlock, "id" | "side" | "inset" | "text" | "size">): TextBlock => ({
+  margin: 0,
+  align: "center",
+  font: "sans",
+  color: "auto",
+  weight: "regular",
+  rotation: 0,
+  ...b,
+});
+
+/** The Frame sides, the Text Blocks and the Palette that picking a Layout sets. The user can change them after. */
+export function layoutPreset(layout: Layout): Pick<FrameSettings, "layout" | "frame" | "textBlocks" | "palette"> {
+  if (layout === "postcard") {
+    return {
+      layout,
+      // A Frame of 26 px around the Photo, and on the right a column of 40% of the Photo width and a Frame.
+      frame: { top: atBase(26), right: atBase(338), bottom: atBase(26), left: atBase(26) },
+      textBlocks: [
+        block({ id: "location", side: "right", inset: atBase(26), size: atBase(40), text: "{Location}", weight: "bold", rotation: 90, align: "start" }),
+        block({ id: "shotDate", side: "right", inset: atBase(82), size: atBase(18), text: "{ShotDate}", rotation: 90, align: "start" }),
+      ],
+      palette: { inset: atBase(26) },
+    };
+  }
+  return {
+    layout,
+    frame: { top: atBase(26), right: atBase(26), bottom: atBase(108), left: atBase(26) },
+    textBlocks: [
+      block({ id: "camera", side: "bottom", inset: atBase(47), size: atBase(26), text: "Shot on **{Camera}**" }),
+      block({ id: "exposure", side: "bottom", inset: atBase(22), size: atBase(16), text: "{Exposure}" }),
+    ],
+    palette: null,
+  };
+}
+
 export const DEFAULT_SETTINGS: FrameSettings = {
-  layout: "classic",
   aspectRatio: "1:1",
   frameColor: "#ffffff",
   visibleTags: CAPTION_TAGS,
-  frameWidth: atBase(26),
-  bottomPadding: atBase(28),
-  cameraFontSize: atBase(26),
-  exposureFontSize: atBase(16),
-  textGap: atBase(52),
-  lineGap: atBase(28),
-  locationFontSize: atBase(40),
-  shotDateFontSize: atBase(18),
+  ...layoutPreset("classic"),
 };
 
 export interface Rect {
@@ -70,26 +127,26 @@ export interface Rect {
   height: number;
 }
 
-export interface CaptionLine {
-  /** Plain text drawn before `text`. "Shot on " for the Camera Line. */
-  prefix: string;
-  /** Bold for the Camera Line, regular for the Exposure Line. */
+/** A run of text with one weight. */
+export interface TextRun {
   text: string;
   bold: boolean;
-  fontSize: number; // px
-  y: number; // baseline, px; lines are centred on the output width
-  color: string;
 }
 
-/** A Postcard line, turned 90° clockwise: it reads top to bottom from (x, y). */
-export interface VerticalLine {
-  text: string;
-  bold: boolean;
-  fontSize: number; // px
-  x: number; // the right edge of the line (the tops of its letters), px
-  y: number; // where the text starts, px
-  maxLength: number; // px down from y; longer text is squeezed to fit
+/** A Text Block placed on the Framed Photo, in output pixels. */
+export interface PlacedTextBlock {
+  id: string;
+  runs: TextRun[];
+  font: string;
+  size: number; // px, after any shrink to fit
   color: string;
+  rotation: Rotation;
+  /** The box of the text after the rotation. It is inside the Frame side, so never on the Photo. */
+  box: Rect;
+  /** Where the baseline starts. Draw by turning the canvas by `rotation` about this point, then drawing the runs from 0,0. */
+  origin: { x: number; y: number };
+  /** The width of the text along its own direction, px. */
+  length: number;
 }
 
 /** One Palette square. */
@@ -110,10 +167,8 @@ export interface FramePlan {
   rotation: Rotation;
   /** Where the Photo goes on the Framed Photo, in output pixels. */
   photo: Rect;
-  lines: CaptionLine[];
-  /** The Postcard Location and Shot Date; empty for Classic. */
-  verticalLines: VerticalLine[];
-  /** The Postcard Palette, from left to right; empty for Classic. */
+  textBlocks: PlacedTextBlock[];
+  /** The Palette, from left to right; empty when the settings have no Palette. */
   swatches: Swatch[];
   /** True when the asked-for size passed MAX_CANVAS_PIXELS, so the plan is smaller than asked. */
   reduced: boolean;
@@ -147,6 +202,8 @@ export interface PlanInput {
   postcardText?: PostcardText;
   /** The Palette colours of the cropped Photo, the largest group first (see palette.ts). */
   palette?: readonly string[];
+  /** The width of a run of text in px. The worker passes the canvas measure; with none, the plan estimates. */
+  measure?: MeasureText;
 }
 
 function formatTag(tag: CaptionTag, value: string): string {
@@ -155,8 +212,8 @@ function formatTag(tag: CaptionTag, value: string): string {
   return value;
 }
 
-const DARK_CAPTION = { camera: "#1f2937", exposure: "#3f3f46" };
-const LIGHT_CAPTION = { camera: "#f4f4f5", exposure: "#d4d4d8" };
+const DARK_TEXT = "#1f2937";
+const LIGHT_TEXT = "#f4f4f5";
 
 /** WCAG relative luminance of a "#rrggbb" colour, from 0 (black) to 1 (white). */
 function luminance(hex: string): number {
@@ -169,14 +226,13 @@ function luminance(hex: string): number {
 
 const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 
-/** The Caption colours with the higher WCAG contrast on the Frame colour. */
-// Both lines change together, so the Camera Line colour decides; the Exposure Line differs from it on only a few greys.
-function captionColors(frameColor: string) {
+/** The text colour with the higher WCAG contrast on the Frame colour. */
+function autoColor(frameColor: string) {
   const frame = luminance(frameColor);
-  const dark = contrast(frame, luminance(DARK_CAPTION.camera));
-  const light = contrast(frame, luminance(LIGHT_CAPTION.camera));
-  return light > dark ? LIGHT_CAPTION : DARK_CAPTION;
+  return contrast(frame, luminance(LIGHT_TEXT)) > contrast(frame, luminance(DARK_TEXT)) ? LIGHT_TEXT : DARK_TEXT;
 }
+
+const isHexColor = (value: string) => /^#[0-9a-f]{6}$/i.test(value);
 
 /** The Camera Line (without "Shot on") and Exposure Line text. Edited text wins over the tag selection. */
 export function captionText(exif: Exif, visible: readonly CaptionTag[], edits: CaptionEdits = {}) {
@@ -234,10 +290,10 @@ export function planFrame(input: PlanInput): FramePlan {
     // As wide as the cropped Photo after the Rotation, so the Photo keeps its own pixels.
     const turned = turnedSize(photo, rotation);
     const target = Math.round(Math.min(turned.width, turned.height * photoAreaRatio(photo, rotation, settings.aspectRatio)));
-    // Start just above the answer (the 0.1 floor keeps a Frame of half the width or more finite), then step down past rounding.
-    const [frames, photoShare] = settings.layout === "postcard" ? [3, 1 / (1 + POSTCARD_COLUMN)] : [2, 1];
-    width = Math.ceil(target / photoShare / Math.max(0.1, 1 - frames * settings.frameWidth)) + 2;
-    while (width > 1 && photoWidthAt(width, settings) > target) width--;
+    // Start just above the answer (the 0.1 floor keeps Frame sides of 90% of the width or more finite), then step down past rounding.
+    const { left, right } = settings.frame;
+    width = Math.ceil(target / Math.max(0.1, 1 - left - right)) + 2;
+    while (width > 1 && photoWidthAt(width, settings.frame) > target) width--;
   }
 
   let plan = layout(input, width);
@@ -249,66 +305,98 @@ export function planFrame(input: PlanInput): FramePlan {
   return { ...plan, reduced: true };
 }
 
-/** The Postcard text column width, as a part of the Photo width. */
-const POSTCARD_COLUMN = 0.4;
+/** The px size of each Frame side at a given output width. */
+function sidesAt(width: number, frame: FrameSides): Record<Side, number> {
+  const px = (fraction: number) => Math.max(0, Math.round(fraction * width));
+  // Keep at least 1 px of Photo, whatever the fractions.
+  const across = (fraction: number) => Math.min(px(fraction), Math.floor((width - 1) / 2));
+  return { top: px(frame.top), bottom: px(frame.bottom), left: across(frame.left), right: across(frame.right) };
+}
 
 /** The Photo area width in px at a given output width. */
-function photoWidthAt(width: number, settings: FrameSettings) {
-  const frameWidth = frameWidthAt(width, settings.frameWidth);
-  // Postcard: Frame, Photo, Frame, text column, Frame; the column is 40% of the Photo width.
-  if (settings.layout === "postcard") return Math.max(1, Math.round((width - 3 * frameWidth) / (1 + POSTCARD_COLUMN)));
-  return width - frameWidth * 2;
+function photoWidthAt(width: number, frame: FrameSides) {
+  const { left, right } = sidesAt(width, frame);
+  return width - left - right;
 }
 
-/** The Frame width in px at a given output width. */
-function frameWidthAt(width: number, fraction: number) {
-  // Keep at least 1 px of Photo, whatever the fraction.
-  return Math.min(Math.max(0, Math.round(fraction * width)), Math.floor((width - 1) / 2));
+// A line of text of size s is ceil(1.2 s) px high; its baseline is round(0.9 s) px below the top, so the rest is room for descenders.
+const lineHeight = (size: number) => Math.ceil(size * 1.2);
+const ascent = (size: number) => Math.round(size * 0.9);
+
+/** Width of one run of text in px. */
+export type MeasureText = (run: TextRun, font: string, size: number) => number;
+// shortcut: with no real measure (tests, the first plan in the worker) the text is about 0.55 of its size per character; the worker passes the canvas measure.
+const estimateText: MeasureText = (run, _font, size) => run.text.length * size * 0.55;
+
+/** The text of a Text Block with its Fields filled, or null when it has Fields and none has data. */
+function fillFields(text: string, data: Record<string, string>): string | null {
+  let fields = 0;
+  let filled = 0;
+  const out = text.replace(/\{(\w+)\}/g, (match, name: string) => {
+    if (!(name in data)) return match; // an unknown name shows as typed
+    fields++;
+    const value = data[name].trim();
+    if (value) filled++;
+    return value;
+  });
+  return fields > 0 && filled === 0 ? null : out;
 }
+
+/** "a **b** c" as runs: the parts between ** are bold. */
+const parseRuns = (text: string, bold: boolean): TextRun[] =>
+  text
+    .split("**")
+    .map((part, i) => ({ text: part, bold: bold || i % 2 === 1 }))
+    .filter((run) => run.text);
 
 function layout(input: PlanInput, outputWidth: number): Omit<FramePlan, "reduced"> {
   const { photo, rotation = 0, exif, captionEdits, settings } = input;
-  const px = (fraction: number) => Math.max(0, Math.round(fraction * outputWidth));
   const width = outputWidth;
-  const frameWidth = frameWidthAt(width, settings.frameWidth);
+  const sides = sidesAt(width, settings.frame);
 
   const original = settings.aspectRatio === ORIGINAL;
   const turned = rotation % 180 !== 0;
   const ratio = photoAreaRatio(photo, rotation, settings.aspectRatio);
-  const photoWidth = photoWidthAt(width, settings);
+  const photoWidth = photoWidthAt(width, settings.frame);
   const photoHeight = Math.max(1, Math.round(photoWidth / ratio));
-  const photoRect = { x: frameWidth, y: frameWidth, width: photoWidth, height: photoHeight };
+  const photoRect = { x: sides.left, y: sides.top, width: photoWidth, height: photoHeight };
+  const height = sides.top + photoHeight + sides.bottom;
 
-  const postcard = settings.layout === "postcard";
-  const text = captionText(exif, settings.visibleTags, captionEdits);
   // A value the canvas cannot read would leave the Frame black under dark text, so use white.
-  const frameColor = /^#[0-9a-f]{6}$/i.test(settings.frameColor) ? settings.frameColor : DEFAULT_SETTINGS.frameColor;
-  const colors = captionColors(frameColor);
-  const wanted = [
-    { prefix: "Shot on ", text: text.camera, bold: true, size: settings.cameraFontSize, color: colors.camera },
-    { prefix: "", text: text.exposure, bold: false, size: settings.exposureFontSize, color: colors.exposure },
-  ].filter((l) => l.text && !postcard); // Postcard has no Caption
+  const frameColor = isHexColor(settings.frameColor) ? settings.frameColor : DEFAULT_SETTINGS.frameColor;
+  const caption = captionText(exif, settings.visibleTags, captionEdits);
+  const data = {
+    Camera: caption.camera,
+    Exposure: caption.exposure,
+    Location: input.postcardText?.location ?? "",
+    ShotDate: input.postcardText?.shotDate ?? "",
+  };
 
-  let y = frameWidth + photoHeight;
-  const lines: CaptionLine[] = wanted.map((l, i) => {
-    const fontSize = Math.max(1, px(l.size));
-    // A gap smaller than the font would let the text overlap the line above it.
-    y += Math.max(px(i === 0 ? settings.textGap : settings.lineGap), fontSize);
-    return { prefix: l.prefix, text: l.text, bold: l.bold, fontSize, y, color: l.color };
-  });
+  // The strip of each Frame side. The left and right strips run between the top and bottom strips.
+  const strips: Record<Side, Rect> = {
+    top: { x: 0, y: 0, width, height: sides.top },
+    bottom: { x: 0, y: height - sides.bottom, width, height: sides.bottom },
+    left: { x: 0, y: sides.top, width: sides.left, height: photoHeight },
+    right: { x: width - sides.right, y: sides.top, width: sides.right, height: photoHeight },
+  };
 
-  const last = lines.at(-1);
-  // Room below the last baseline for descenders such as "g" and "y".
-  const height = last
-    ? y + Math.max(px(settings.bottomPadding), Math.ceil(last.fontSize * 0.3))
-    : frameWidth + photoHeight + frameWidth;
+  const swatches = settings.palette ? paletteSwatches(input, width, strips.right, settings.palette) : [];
+  // The Text Blocks on the right side stop above the Palette.
+  const end = swatches.length ? swatches[0].y - Math.round(swatches[0].size / 2) : null;
+
+  const textBlocks: PlacedTextBlock[] = [];
+  for (const b of settings.textBlocks) {
+    const strip = { ...strips[b.side] };
+    if (b.side === "right" && end !== null) strip.height = Math.max(0, end - strip.y);
+    const placed = placeTextBlock(b, strip, { width, measure: input.measure ?? estimateText }, data, frameColor);
+    if (placed) textBlocks.push(placed);
+  }
 
   return {
     width,
     height,
-    ...(postcard
-      ? postcardColumn(input, { width, frameWidth, photoRect, colors, px })
-      : { verticalLines: [], swatches: [] }),
+    swatches,
+    textBlocks,
     frameColor,
     // A quarter turn swaps the Photo's sides. A centred crop stays centred, so only the ratio flips.
     // Original takes the whole Photo, so the rounding of the Photo area cannot crop a pixel.
@@ -317,49 +405,95 @@ function layout(input: PlanInput, outputWidth: number): Omit<FramePlan, "reduced
       : centredCrop(photo, turned ? photoHeight / photoWidth : photoWidth / photoHeight),
     rotation,
     photo: photoRect,
-    lines,
   };
 }
 
-/** The Postcard text and Palette, in the column right of the Photo. */
-function postcardColumn(
-  { postcardText, palette = [], settings }: PlanInput,
-  { width, frameWidth, photoRect, colors, px }: {
-    width: number;
-    frameWidth: number;
-    photoRect: Rect;
-    colors: { camera: string; exposure: string };
-    px: (fraction: number) => number;
-  },
-): Pick<FramePlan, "verticalLines" | "swatches"> {
-  const right = width - frameWidth;
-  const column = right - (photoRect.x + photoRect.width + frameWidth);
-  const photoBottom = photoRect.y + photoRect.height;
+/** One Text Block inside its strip of the Frame, or null when it does not show or does not fit at any size. */
+function placeTextBlock(
+  b: TextBlock,
+  strip: Rect,
+  { width, measure }: { width: number; measure: MeasureText },
+  data: Record<string, string>,
+  frameColor: string,
+): PlacedTextBlock | null {
+  const text = fillFields(b.text, data);
+  const runs = text === null ? [] : parseRuns(text, b.weight === "bold");
+  if (!runs.some((r) => r.text.trim())) return null;
 
-  // A row of squares at the bottom right, its bottom in line with the Photo bottom.
+  const px = (fraction: number) => Math.max(0, Math.round(fraction * width));
+  const horizontal = b.side === "top" || b.side === "bottom";
+  const thickness = horizontal ? strip.height : strip.width;
+  const stripLength = horizontal ? strip.width : strip.height;
+  const margin = px(b.margin);
+  const room = stripLength - 2 * margin; // along the side
+  if (thickness < 1 || room < 1) return null;
+  const inset = Math.min(px(b.inset), thickness - 1);
+  const free = thickness - inset; // across the side
+
+  // Shrink until the box fits the side, across and along.
+  let size = Math.max(1, px(b.size));
+  let length: number;
+  let lineH: number;
+  let box: { width: number; height: number };
+  for (;;) {
+    lineH = lineHeight(size);
+    length = Math.ceil(runs.reduce((sum, r) => sum + measure(r, b.font, size), 0));
+    box = b.rotation % 180 ? { width: lineH, height: length } : { width: length, height: lineH };
+    const [across, along] = horizontal ? [box.height, box.width] : [box.width, box.height];
+    if (across <= free && along <= room) break;
+    if (size <= 1) return null;
+    size = Math.max(1, Math.min(size - 1, Math.floor(size * Math.min(free / across, room / along))));
+  }
+
+  // Across the side: from the outer edge. Along the side: by the alignment.
+  const [boxAcross, boxAlong] = horizontal ? [box.height, box.width] : [box.width, box.height];
+  const along0 = (horizontal ? strip.x : strip.y) + margin;
+  const alongPos = along0 + (b.align === "start" ? 0 : b.align === "center" ? Math.round((room - boxAlong) / 2) : room - boxAlong);
+  const acrossPos = {
+    top: strip.y + inset,
+    bottom: strip.y + strip.height - inset - boxAcross,
+    left: strip.x + inset,
+    right: strip.x + strip.width - inset - boxAcross,
+  }[b.side];
+  const rect: Rect = horizontal
+    ? { x: alongPos, y: acrossPos, ...box }
+    : { x: acrossPos, y: alongPos, ...box };
+
+  // The baseline starts at the corner of the box that the text starts from after the turn.
+  const up = ascent(size);
+  const down = lineH - up;
+  const origin = {
+    0: { x: rect.x, y: rect.y + up },
+    90: { x: rect.x + down, y: rect.y },
+    180: { x: rect.x + length, y: rect.y + down },
+    270: { x: rect.x + up, y: rect.y + length },
+  }[b.rotation];
+
+  return {
+    id: b.id,
+    runs,
+    font: b.font,
+    size,
+    color: b.color !== "auto" && isHexColor(b.color) ? b.color : autoColor(frameColor),
+    rotation: b.rotation,
+    box: rect,
+    origin,
+    length,
+  };
+}
+
+/** The Palette: up to 3 squares in a row at the bottom right of the right Frame side, its bottom in line with the Photo bottom. */
+function paletteSwatches({ palette = [] }: PlanInput, width: number, strip: Rect, item: PaletteItem): Swatch[] {
+  const inset = Math.round(item.inset * width);
+  const right = width - inset;
+  const column = strip.width - 2 * inset;
   const size = Math.max(1, Math.round(column * 0.2));
   const gap = Math.round(size * 0.25);
-  const swatches = palette.slice(0, 3).map((color, i, all) => ({
+  const bottom = strip.y + strip.height;
+  return palette.slice(0, 3).map((color, i, all) => ({
     x: right - (all.length - i) * size - (all.length - 1 - i) * gap,
-    y: photoBottom - size,
+    y: bottom - size,
     size,
     color,
   }));
-
-  // From the top of the Photo down to a gap above the Palette.
-  const end = swatches.length ? photoBottom - size - Math.round(size / 2) : photoBottom;
-  const wanted = [
-    { text: postcardText?.location ?? "", bold: true, size: settings.locationFontSize, color: colors.camera },
-    { text: postcardText?.shotDate ?? "", bold: false, size: settings.shotDateFontSize, color: colors.exposure },
-  ].filter((l) => l.text.trim());
-
-  // The first line sits at the outer edge; each next line sits to its left.
-  let x = right;
-  const verticalLines = wanted.map((l) => {
-    const fontSize = Math.max(1, px(l.size));
-    const line = { text: l.text, bold: l.bold, fontSize, x, y: photoRect.y, maxLength: Math.max(1, end - photoRect.y), color: l.color };
-    x -= fontSize + Math.round(fontSize * 0.4);
-    return line;
-  });
-  return { verticalLines, swatches };
 }

@@ -5,13 +5,19 @@ import {
   MAX_CANVAS_PIXELS,
   TEXT_SIZES,
   atBase,
+  layoutPreset,
   pxAtBase,
   parseRatio,
   planFrame,
   type CaptionEdits,
   type Exif,
+  type FramePlan,
+  type FrameSettings,
   type OutputWidth,
+  type PlacedTextBlock,
+  type Rect,
   type Rotation,
+  type TextBlock,
 } from "./frame-plan";
 
 // ExifReader descriptions of the README sample Photo.
@@ -25,7 +31,7 @@ const fujiExif: Exif = {
 };
 const landscape = { width: 6000, height: 4000 };
 
-const plan = (exif: Exif, overrides = {}, outputWidth = 1080) =>
+const plan = (exif: Exif, overrides: Partial<FrameSettings> = {}, outputWidth: OutputWidth = 1080) =>
   planFrame({
     photo: landscape,
     exif,
@@ -33,48 +39,67 @@ const plan = (exif: Exif, overrides = {}, outputWidth = 1080) =>
     outputWidth,
   });
 
-describe("Caption", () => {
+/** The text of each placed Text Block, with the runs joined. */
+const texts = (p: FramePlan) => p.textBlocks.map((b) => b.runs.map((r) => r.text).join(""));
+
+/** A Classic arrangement with one Text Block changed. */
+const withBlock = (id: string, change: Partial<TextBlock>): Partial<FrameSettings> => ({
+  textBlocks: DEFAULT_SETTINGS.textBlocks.map((b) => (b.id === id ? { ...b, ...change } : b)),
+});
+
+const overlaps = (a: Rect, b: Rect) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+describe("Text Blocks in Classic", () => {
   it("has a Camera Line and an Exposure Line from the EXIF data", () => {
-    const lines = plan(fujiExif).lines;
-    expect(lines.map((l) => [l.prefix, l.text])).toEqual([
-      ["Shot on ", "FUJIFILM X-M5"],
-      ["", "45 mm  f/5.6  1/4000s  ISO1250"],
+    const p = plan(fujiExif);
+    expect(p.textBlocks.map((b) => b.runs)).toEqual([
+      [
+        { text: "Shot on ", bold: false },
+        { text: "FUJIFILM X-M5", bold: true },
+      ],
+      [{ text: "45 mm  f/5.6  1/4000s  ISO1250", bold: false }],
     ]);
   });
 
   it("leaves out the whole Camera Line, with 'Shot on', when the Photo has no camera name", () => {
-    const lines = plan({ ...fujiExif, Make: undefined, Model: undefined }).lines;
-    expect(lines.map((l) => l.text)).toEqual(["45 mm  f/5.6  1/4000s  ISO1250"]);
-    expect(lines[0].prefix).toBe("");
+    const p = plan({ ...fujiExif, Make: undefined, Model: undefined });
+    expect(texts(p)).toEqual(["45 mm  f/5.6  1/4000s  ISO1250"]);
   });
 
   it("leaves out the Exposure Line when the Photo has no exposure data", () => {
-    const lines = plan({ Make: "FUJIFILM", Model: "X-M5" }).lines;
-    expect(lines.map((l) => l.prefix + l.text)).toEqual(["Shot on FUJIFILM X-M5"]);
+    expect(texts(plan({ Make: "FUJIFILM", Model: "X-M5" }))).toEqual(["Shot on FUJIFILM X-M5"]);
   });
 
   it("leaves out a line when the user hides all of its tags", () => {
-    const lines = plan(fujiExif, { visibleTags: ["FocalLength", "ISOSpeedRatings"] }).lines;
-    expect(lines.map((l) => l.prefix + l.text)).toEqual(["45 mm  ISO1250"]);
+    expect(texts(plan(fujiExif, { visibleTags: ["FocalLength", "ISOSpeedRatings"] }))).toEqual(["45 mm  ISO1250"]);
   });
 
-  it("still frames a Photo with no EXIF data at all, with no Caption", () => {
+  it("still frames a Photo with no EXIF data at all, with no text and the same Frame", () => {
     const p = plan({});
-    expect(p.lines).toEqual([]);
-    // Equal Frame on all four sides.
-    expect(p.height).toBe(p.photo.y + p.photo.height + p.photo.y);
+    expect(p.textBlocks).toEqual([]);
+    // The bottom side does not shrink to the text: the Frame stays as it is with text.
+    expect(p.height).toBe(plan(fujiExif).height);
+  });
+
+  it("draws the Camera Line and the Exposure Line centred on the width", () => {
+    for (const b of plan(fujiExif).textBlocks) {
+      expect(Math.abs(b.box.x + b.box.width / 2 - 540)).toBeLessThanOrEqual(0.5);
+    }
   });
 });
 
-describe("Caption edits", () => {
-  const edited = (captionEdits: CaptionEdits, exif = fujiExif, overrides = {}) =>
-    planFrame({
-      photo: landscape,
-      exif,
-      captionEdits,
-      settings: { ...DEFAULT_SETTINGS, ...overrides },
-      outputWidth: 1080,
-    }).lines.map((l) => l.prefix + l.text);
+describe("Text Edits of the Caption text", () => {
+  const edited = (captionEdits: CaptionEdits, exif = fujiExif, overrides: Partial<FrameSettings> = {}) =>
+    texts(
+      planFrame({
+        photo: landscape,
+        exif,
+        captionEdits,
+        settings: { ...DEFAULT_SETTINGS, ...overrides },
+        outputWidth: 1080,
+      }),
+    );
 
   it("uses the edited text, whatever the tag selection", () => {
     expect(edited({ camera: "Fuji X-M5", exposure: "45mm f/5.6" }, fujiExif, { visibleTags: [] })).toEqual([
@@ -107,7 +132,7 @@ describe("Geometry", () => {
     const p = plan(fujiExif);
     expect([p.width, p.height]).toEqual([1080, 1162]);
     expect(p.photo).toEqual({ x: 26, y: 26, width: 1028, height: 1028 });
-    expect(p.lines.map((l) => [l.y, l.fontSize])).toEqual([
+    expect(p.textBlocks.map((b) => [b.origin.y, b.size])).toEqual([
       [1106, 26],
       [1134, 16],
     ]);
@@ -116,7 +141,7 @@ describe("Geometry", () => {
   it("scales every size with the output width", () => {
     const p = plan(fujiExif, {}, 2160);
     expect([p.width, p.height]).toEqual([2160, 2324]);
-    expect(p.lines.map((l) => l.fontSize)).toEqual([52, 32]);
+    expect(p.textBlocks.map((b) => b.size)).toEqual([52, 32]);
   });
 
   it("crops a landscape Photo from the centre", () => {
@@ -139,17 +164,190 @@ describe("Geometry", () => {
     expect(p.photo.height).toBe(Math.round(1028 / 1.5));
   });
 
-  it("grows the height for a large font instead of clipping it", () => {
-    // A 200 px Camera Line cannot fit in a 52 px gap.
-    const big = plan(fujiExif, { cameraFontSize: 200 / 1080 });
-    const photoBottom = big.photo.y + big.photo.height;
-    expect(big.lines[0].y - photoBottom).toBeGreaterThanOrEqual(200);
-    expect(big.height).toBeGreaterThan(plan(fujiExif).height);
+  it("keeps some Photo when the Frame is too wide", () => {
+    const p = plan(fujiExif, { frame: { top: 0.6, right: 0.6, bottom: 0.6, left: 0.6 } });
+    expect(p.photo.width).toBeGreaterThan(0);
+    expect(p.photo.height).toBeGreaterThan(0);
   });
 
-  it("keeps some Photo when the Frame is too wide", () => {
-    const p = plan(fujiExif, { frameWidth: 0.6 });
-    expect(p.photo.width).toBeGreaterThan(0);
+  it("gives each Frame side its own size", () => {
+    const p = plan({}, { frame: { top: atBase(10), right: atBase(20), bottom: atBase(30), left: atBase(40) } });
+    expect(p.photo.x).toBe(40);
+    expect(p.photo.y).toBe(10);
+    expect(p.photo.width).toBe(1080 - 40 - 20);
+    expect(p.height).toBe(10 + p.photo.height + 30);
+  });
+});
+
+describe("Frame side presets", () => {
+  const px = (layout: "classic" | "postcard") =>
+    Object.values(layoutPreset(layout).frame).map(pxAtBase) as [number, number, number, number];
+
+  it("sets the first side sizes of each Layout: top, right, bottom, left", () => {
+    expect(px("classic")).toEqual([26, 26, 108, 26]);
+    expect(px("postcard")).toEqual([26, 338, 26, 26]);
+  });
+
+  it("makes the Classic preset the default settings", () => {
+    expect(DEFAULT_SETTINGS).toMatchObject(layoutPreset("classic"));
+  });
+});
+
+describe("A Text Block never covers the Photo", () => {
+  const sizes = { top: atBase(60), right: atBase(90), bottom: atBase(80), left: atBase(70) };
+  const bigBlock = (id: string, side: TextBlock["side"], rotation: Rotation, size: number): TextBlock => ({
+    id,
+    side,
+    inset: atBase(5),
+    margin: atBase(5),
+    align: "center",
+    text: "A long line of text that cannot fit anywhere {Camera}",
+    font: "sans",
+    size: atBase(size),
+    color: "auto",
+    weight: "bold",
+    rotation,
+  });
+  const sides = ["top", "right", "bottom", "left"] as const;
+  const rotations: Rotation[] = [0, 90, 180, 270];
+
+  it("holds for every Aspect Ratio, Rotation and Download Width", () => {
+    const blocks = sides.flatMap((side) =>
+      rotations.map((r, i) => bigBlock(`${side}${r}`, side, r, 20 + i * 30)),
+    );
+    const settings = { ...DEFAULT_SETTINGS, frame: sizes, textBlocks: blocks };
+    let seen = 0;
+    for (const aspectRatio of ["1:1", "3:2", "9:16", "21:9", "original"]) {
+      for (const rotation of rotations) {
+        for (const outputWidth of [1080, 2160, FULL] as OutputWidth[]) {
+          const p = planFrame({
+            photo: { width: 3000, height: 2000 },
+            rotation,
+            exif: fujiExif,
+            settings: { ...settings, aspectRatio },
+            outputWidth,
+          });
+          for (const b of p.textBlocks) {
+            seen++;
+            const where = `${aspectRatio} ${rotation} ${outputWidth} ${b.id}`;
+            expect(overlaps(b.box, p.photo), where).toBe(false);
+            expect(b.box.x, where).toBeGreaterThanOrEqual(0);
+            expect(b.box.y, where).toBeGreaterThanOrEqual(0);
+            expect(b.box.x + b.box.width, where).toBeLessThanOrEqual(p.width);
+            expect(b.box.y + b.box.height, where).toBeLessThanOrEqual(p.height);
+          }
+        }
+      }
+    }
+    expect(seen).toBeGreaterThan(100);
+  });
+
+  it("holds for a Text Block far from its side or past the end of it", () => {
+    const far = { ...bigBlock("far", "bottom", 0, 20), inset: 5, margin: 5 };
+    const p = plan(fujiExif, { frame: sizes, textBlocks: [far, { ...far, id: "past", inset: atBase(5), margin: 5 }] });
+    for (const b of p.textBlocks) expect(overlaps(b.box, p.photo)).toBe(false);
+  });
+
+  it("keeps the Text Block on the Frame for Photos of different heights in one Batch", () => {
+    for (const photo of [{ width: 6000, height: 4000 }, { width: 3000, height: 4000 }]) {
+      const p = planFrame({ photo, exif: fujiExif, settings: { ...DEFAULT_SETTINGS, aspectRatio: "original" }, outputWidth: 1080 });
+      const [camera] = p.textBlocks;
+      // The same distance from the bottom of the Framed Photo, so inside the bottom side.
+      expect(p.height - (camera.box.y + camera.box.height)).toBe(47);
+      expect(camera.box.y).toBeGreaterThanOrEqual(p.photo.y + p.photo.height);
+    }
+  });
+});
+
+describe("Text too big for its Frame side", () => {
+  it("shrinks across the side until it fits", () => {
+    // A 200 px Camera Line cannot fit in the 108 px bottom side.
+    const p = plan(fujiExif, withBlock("camera", { size: atBase(200) }));
+    const camera = p.textBlocks[0];
+    expect(camera.size).toBeLessThan(200);
+    expect(camera.box.y).toBeGreaterThanOrEqual(p.photo.y + p.photo.height);
+    expect(camera.box.y + camera.box.height).toBeLessThanOrEqual(p.height);
+    // The Frame does not grow for the text.
+    expect(p.height).toBe(plan(fujiExif).height);
+  });
+
+  it("shrinks along the side when the text is longer than the side", () => {
+    // 2.5 times the size per character: the Camera Line is longer than the 1080 px side at size 26.
+    const measure = (run: { text: string }, _font: string, size: number) => run.text.length * size * 2.5;
+    const p = planFrame({ photo: landscape, exif: fujiExif, captionEdits: { exposure: "f/5.6" }, settings: DEFAULT_SETTINGS, outputWidth: 1080, measure });
+    const [camera] = p.textBlocks;
+    expect(camera.size).toBeLessThan(26);
+    expect(camera.length).toBeLessThanOrEqual(1080);
+    // Text that fits keeps its size.
+    expect(p.textBlocks[1].size).toBe(16);
+  });
+
+  it("keeps the size when the text fits", () => {
+    expect(plan(fujiExif).textBlocks.map((b) => b.size)).toEqual([26, 16]);
+  });
+});
+
+describe("A Frame side at 0", () => {
+  it("hides its Text Blocks, and shows them again when the side grows", () => {
+    const frame = (bottom: number) => ({ ...DEFAULT_SETTINGS.frame, bottom });
+    expect(plan(fujiExif, { frame: frame(0) }).textBlocks).toEqual([]);
+    expect(plan(fujiExif, { frame: frame(atBase(108)) }).textBlocks).toHaveLength(2);
+    // A side too thin for any text hides its Text Blocks too.
+    expect(plan(fujiExif, { frame: frame(atBase(1)) }).textBlocks).toEqual([]);
+  });
+
+  it("hides only the Text Blocks of that side", () => {
+    const p = plan(fujiExif, {
+      frame: { ...DEFAULT_SETTINGS.frame, left: 0 },
+      textBlocks: [...DEFAULT_SETTINGS.textBlocks, { ...DEFAULT_SETTINGS.textBlocks[0], id: "left", side: "left" }],
+    });
+    expect(p.textBlocks.map((b) => b.id)).toEqual(["camera", "exposure"]);
+  });
+});
+
+describe("Fonts", () => {
+  it("draws each Text Block in its own Font, so two Fonts can show on one Framed Photo", () => {
+    const p = plan(fujiExif, withBlock("exposure", { font: "mono" }));
+    expect(p.textBlocks.map((b) => b.font)).toEqual(["sans", "mono"]);
+  });
+});
+
+describe("Text Block rotation", () => {
+  const side = (rotation: Rotation) =>
+    plan(fujiExif, {
+      frame: { top: atBase(26), right: atBase(150), bottom: atBase(26), left: atBase(26) },
+      textBlocks: [
+        { ...DEFAULT_SETTINGS.textBlocks[0], id: "turned", text: "Hi", side: "right", rotation, align: "start", margin: 0, inset: atBase(20) },
+      ],
+    }).textBlocks[0] as PlacedTextBlock;
+
+  it("turns the box: a quarter turn swaps its width and height", () => {
+    const flat = side(0).box;
+    for (const r of [90, 270] as const) {
+      const turned = side(r).box;
+      expect(turned.width).toBe(flat.height);
+      expect(turned.height).toBe(flat.width);
+    }
+  });
+
+  it("reads top to bottom at 90°: the text starts at the top of the box", () => {
+    const b = side(90);
+    expect(b.rotation).toBe(90);
+    expect(b.origin.y).toBe(b.box.y);
+    // The tops of the letters face the outer edge, which is the right edge of the box.
+    expect(b.origin.x).toBeLessThan(b.box.x + b.box.width);
+  });
+
+  it("reads bottom to top at 270°: the text starts at the bottom of the box", () => {
+    const b = side(270);
+    expect(b.rotation).toBe(270);
+    expect(b.origin.y).toBe(b.box.y + b.box.height);
+    expect(b.origin.x).toBeGreaterThan(b.box.x);
+  });
+
+  it("starts at the right of the box at 180°, upside down", () => {
+    const b = side(180);
+    expect(b.origin.x).toBe(b.box.x + b.box.width);
   });
 });
 
@@ -275,6 +473,12 @@ describe("Download Width", () => {
     expect(sized(FULL, "original", small).reduced).toBe(false);
   });
 
+  it("makes Full as wide as the cropped Photo with different left and right sides", () => {
+    const settings = { ...DEFAULT_SETTINGS, frame: { top: 0.02, right: 0.3, bottom: 0.05, left: 0.07 } };
+    const p = planFrame({ photo: { width: 3000, height: 2000 }, exif: {}, settings, outputWidth: FULL });
+    expect(p.photo.width).toBe(2000);
+  });
+
   it("reduces a size over the canvas limit to fit, and flags it", () => {
     // A Full 48 MP Photo is about 8400 x 6400, so about 54 million px.
     const p = sized(FULL, "original", { width: 8064, height: 6048 });
@@ -288,31 +492,36 @@ describe("Download Width", () => {
 });
 
 describe("Frame colour", () => {
-  const DARK = ["#1f2937", "#3f3f46"]; // Camera Line, Exposure Line
-  const LIGHT = ["#f4f4f5", "#d4d4d8"];
+  const DARK = "#1f2937";
+  const LIGHT = "#f4f4f5";
   const framed = (frameColor: string) => plan(fujiExif, { frameColor });
-  const textColors = (frameColor: string) => framed(frameColor).lines.map((l) => l.color);
+  const textColors = (frameColor: string) => framed(frameColor).textBlocks.map((b) => b.color);
 
   it("uses the chosen Frame colour", () => {
     expect(framed("#123456").frameColor).toBe("#123456");
     expect(plan(fujiExif).frameColor).toBe("#ffffff");
     // A value that is not #rrggbb falls back to the white Frame.
     expect(framed("red").frameColor).toBe("#ffffff");
-    expect(textColors("red")).toEqual(DARK);
+    expect(textColors("red")).toEqual([DARK, DARK]);
   });
 
   it("gives dark text on a white Frame and light text on a black Frame", () => {
-    expect(textColors("#ffffff")).toEqual(DARK);
-    expect(textColors("#000000")).toEqual(LIGHT);
+    expect(textColors("#ffffff")).toEqual([DARK, DARK]);
+    expect(textColors("#000000")).toEqual([LIGHT, LIGHT]);
   });
 
   it("gives the more readable text on a mid-tone Frame", () => {
-    // WCAG contrast of the Camera Line: on #777777 light is 4.07:1 and dark 3.28:1; on #999999 dark is 5.15:1, light 2.59:1.
-    expect(textColors("#777777")).toEqual(LIGHT);
-    expect(textColors("#999999")).toEqual(DARK);
+    // WCAG contrast: on #777777 light is 4.07:1 and dark 3.28:1; on #999999 dark is 5.15:1, light 2.59:1.
+    expect(textColors("#777777")[0]).toBe(LIGHT);
+    expect(textColors("#999999")[0]).toBe(DARK);
     // A saturated colour: pure yellow is bright, pure blue is dark.
-    expect(textColors("#ffff00")).toEqual(DARK);
-    expect(textColors("#0000ff")).toEqual(LIGHT);
+    expect(textColors("#ffff00")[0]).toBe(DARK);
+    expect(textColors("#0000ff")[0]).toBe(LIGHT);
+  });
+
+  it("uses a fixed colour of a Text Block whatever the Frame colour", () => {
+    const p = plan(fujiExif, { frameColor: "#000000", ...withBlock("camera", { color: "#ff0000" }) });
+    expect(p.textBlocks.map((b) => b.color)).toEqual(["#ff0000", LIGHT]);
   });
 });
 
@@ -326,7 +535,7 @@ describe("Postcard", () => {
       exif: fujiExif,
       postcardText,
       palette: colors,
-      settings: { ...DEFAULT_SETTINGS, layout: "postcard" },
+      settings: { ...DEFAULT_SETTINGS, ...layoutPreset("postcard") },
       outputWidth,
     });
 
@@ -344,7 +553,7 @@ describe("Postcard", () => {
     expect(p.photo.y).toBe(frame);
     expect(p.height - (p.photo.y + p.photo.height)).toBe(frame);
     // The Location and the Palette end at the right Frame.
-    expect(p.verticalLines[0].x).toBe(p.width - frame);
+    expect(p.textBlocks[0].box.x + p.textBlocks[0].box.width).toBe(p.width - frame);
     const last = p.swatches.at(-1)!;
     expect(last.x + last.size).toBe(p.width - frame);
   });
@@ -362,33 +571,35 @@ describe("Postcard", () => {
   });
 
   it("turns the text: the Location large and bold at the outer edge, the Shot Date small next to it", () => {
-    const [location, shotDate] = postcard().verticalLines;
-    expect([location.text, location.bold, location.fontSize]).toEqual(["Tokyo, Japan", true, 40]);
-    expect([shotDate.text, shotDate.bold, shotDate.fontSize]).toEqual(["Saturday, 20 July 2024", false, 18]);
-    expect(shotDate.x).toBeLessThan(location.x - location.fontSize);
+    const [location, shotDate] = postcard().textBlocks;
+    expect([location.runs, location.size, location.rotation]).toEqual([[{ text: "Tokyo, Japan", bold: true }], 40, 90]);
+    expect([shotDate.runs, shotDate.size, shotDate.rotation]).toEqual([
+      [{ text: "Saturday, 20 July 2024", bold: false }],
+      18,
+      90,
+    ]);
+    // The Shot Date sits at the left of the Location, as before: 40 px of text and a 16 px gap.
+    expect(shotDate.box.x + shotDate.box.width).toBe(location.box.x + location.box.width - 56);
     // Both read from the top of the Photo, and stop before the Palette.
-    expect([location.y, shotDate.y]).toEqual([26, 26]);
+    expect([location.box.y, shotDate.box.y]).toEqual([26, 26]);
     const p = postcard();
-    expect(location.y + location.maxLength).toBeLessThan(p.swatches[0].y);
+    expect(location.box.y + location.box.height).toBeLessThan(p.swatches[0].y);
   });
 
   it("leaves out an empty line", () => {
     const p = postcard({ location: " ", shotDate: "20 July" });
-    expect(p.verticalLines.map((l) => l.text)).toEqual(["20 July"]);
-    // The Shot Date moves to the outer edge.
-    expect(p.verticalLines[0].x).toBe(p.width - p.photo.x);
+    expect(texts(p)).toEqual(["20 July"]);
   });
 
   it("shows only the Photo and the Palette with no Location and no Shot Date", () => {
     const p = postcard({ location: "", shotDate: "" });
-    expect(p.verticalLines).toEqual([]);
+    expect(p.textBlocks).toEqual([]);
     expect(p.swatches).toHaveLength(3);
   });
 
-  it("has no Caption, and Classic has no Postcard text or Palette", () => {
-    expect(postcard().lines).toEqual([]);
-    const classic = plan(fujiExif);
-    expect([classic.verticalLines, classic.swatches]).toEqual([[], []]);
+  it("has no Camera Line, and Classic has no Palette", () => {
+    expect(texts(postcard())).toEqual(["Tokyo, Japan", "Saturday, 20 July 2024"]);
+    expect(plan(fujiExif).swatches).toEqual([]);
   });
 
   it("gives dark text on a white Frame and light text on a black Frame", () => {
@@ -397,11 +608,11 @@ describe("Postcard", () => {
         photo: landscape,
         exif: {},
         postcardText: { location: "Tokyo, Japan", shotDate: "20 July" },
-        settings: { ...DEFAULT_SETTINGS, layout: "postcard", frameColor },
+        settings: { ...DEFAULT_SETTINGS, ...layoutPreset("postcard"), frameColor },
         outputWidth: 1080,
-      }).verticalLines.map((l) => l.color);
-    expect(colors("#ffffff")).toEqual(["#1f2937", "#3f3f46"]);
-    expect(colors("#000000")).toEqual(["#f4f4f5", "#d4d4d8"]);
+      }).textBlocks.map((b) => b.color);
+    expect(colors("#ffffff")).toEqual(["#1f2937", "#1f2937"]);
+    expect(colors("#000000")).toEqual(["#f4f4f5", "#f4f4f5"]);
   });
 
   it("makes Full as wide as the cropped Photo", () => {
@@ -413,7 +624,7 @@ describe("Postcard", () => {
   it("scales every size with the Download Width", () => {
     const p = postcard(undefined, { outputWidth: 2160 });
     expect(p.photo.x).toBe(52);
-    expect(p.verticalLines.map((l) => l.fontSize)).toEqual([80, 36]);
+    expect(p.textBlocks.map((b) => b.size)).toEqual([80, 36]);
   });
 });
 
@@ -425,9 +636,8 @@ describe("text size dropdown items", () => {
     }
   });
 
-  it("the Caption line defaults are dropdown items: 26 and 16", () => {
-    expect(pxAtBase(DEFAULT_SETTINGS.cameraFontSize)).toBe(26);
-    expect(pxAtBase(DEFAULT_SETTINGS.exposureFontSize)).toBe(16);
+  it("the Classic Text Block defaults are dropdown items: 26 and 16", () => {
+    expect(DEFAULT_SETTINGS.textBlocks.map((b) => pxAtBase(b.size))).toEqual([26, 16]);
     expect(TEXT_SIZES).toContain(26);
     expect(TEXT_SIZES).toContain(16);
   });
