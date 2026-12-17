@@ -330,7 +330,8 @@ function fillFields(text: string, input: Pick<PlanInput, "data" | "location">): 
 const parseRuns = (text: string, bold: boolean): TextRun[] =>
   text
     .split("**")
-    .map((part, i) => ({ text: part, bold: bold || i % 2 === 1 }))
+    // A bold part starts at its first letter: a Make with no data leaves its space behind.
+    .map((part, i) => ({ text: i % 2 === 1 ? part.trimStart() : part, bold: bold || i % 2 === 1 }))
     .filter((run) => run.text);
 
 function layout(input: PlanInput, outputWidth: number): Omit<FramePlan, "reduced"> {

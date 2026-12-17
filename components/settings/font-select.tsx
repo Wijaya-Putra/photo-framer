@@ -6,7 +6,7 @@ interface FontSelectProps {
   onFontChange: (font: Font) => void;
 }
 
-/** The Font of all the text on the Framed Photo, in both Layouts. */
+/** The Font of one Text Block. */
 export function FontSelect({ font, onFontChange }: FontSelectProps) {
   return (
     <Select
