@@ -4,7 +4,7 @@ import { PHOTO_FIELDS, formatShotDate, type PhotoData } from "./photo-data";
 // The canvas renderer only draws what the plan says. See GLOSSARY.md for the terms.
 
 /** The Layout of the whole Batch. */
-export type Layout = "classic" | "postcard" | "instant" | "spine";
+export type Layout = "classic" | "postcard" | "instant" | "gallery" | "spine";
 
 /** One side of the Frame. */
 export type Side = "top" | "right" | "bottom" | "left";
@@ -101,6 +101,20 @@ export function layoutPreset(layout: Layout): Pick<FrameSettings, "layout" | "fr
         block({ id: "shotDate", side: "bottom", inset: atBase(60), size: atBase(18), text: "{ShotDate}", align: "start", ...edge }),
         // The text is the user's own signature; a Text Edit changes it per Photo.
         block({ id: "signature", side: "bottom", inset: atBase(60), size: atBase(64), text: "Signature", font: "script", align: "end", ...edge }),
+      ],
+      palette: null,
+    };
+  }
+  if (layout === "gallery") {
+    // A thin Frame and a taller bottom side, with small text that lines up with the Photo edges.
+    const edge = { margin: atBase(30) };
+    return {
+      layout,
+      frame: { top: atBase(30), right: atBase(30), bottom: atBase(130), left: atBase(30) },
+      textBlocks: [
+        block({ id: "location", side: "bottom", inset: atBase(66), size: atBase(20), text: "{Location}", weight: "bold", align: "start", ...edge }),
+        block({ id: "shotDate", side: "bottom", inset: atBase(40), size: atBase(16), text: "{ShotDate:yyyy年M月}", align: "start", ...edge }),
+        block({ id: "number", side: "bottom", inset: atBase(40), size: atBase(16), text: "#{ShotDate:dd}-{ShutterCount:3}", align: "end", ...edge }),
       ],
       palette: null,
     };

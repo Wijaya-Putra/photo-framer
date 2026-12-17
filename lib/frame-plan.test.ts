@@ -825,9 +825,43 @@ describe("Spine", () => {
   });
 });
 
+describe("Gallery", () => {
+  const counted = { ...fuji, shutterCount: 46 };
+  const gallery = (data: PhotoData = counted) => planFrame({ photo: landscape, data, location: "Tokyo, Japan", settings: { ...DEFAULT_SETTINGS, ...layoutPreset("gallery") }, outputWidth: 1080 });
+  const block = (p: FramePlan, id: string) => p.textBlocks.find((b) => b.id === id)!;
+
+  it("has a thin Frame and a taller bottom side", () => {
+    const p = gallery();
+    const bottom = p.height - p.photo.y - p.photo.height;
+    expect(bottom).toBeGreaterThanOrEqual(3 * p.photo.x);
+    expect(p.photo.y).toBe(p.photo.x);
+  });
+
+  it("puts the bold Location above the Shot Date at the bottom left, and the number at the bottom right", () => {
+    const p = gallery();
+    expect(texts(p)).toEqual(["Tokyo, Japan", "2024年7月", "#20-046"]);
+    expect(block(p, "location").runs.every((r) => r.bold)).toBe(true);
+    expect(block(p, "location").box.x).toBe(p.photo.x);
+    expect(block(p, "shotDate").box.x).toBe(p.photo.x);
+    expect(block(p, "location").box.y).toBeLessThan(block(p, "shotDate").box.y);
+    const number = block(p, "number");
+    expect(number.box.x + number.box.width).toBe(p.photo.x + p.photo.width);
+    expect(number.box.y).toBeGreaterThanOrEqual(p.photo.y + p.photo.height);
+  });
+
+  it("hides the number with no Shutter Count and keeps the rest the same", () => {
+    const full = gallery();
+    const p = gallery({ ...counted, shutterCount: null });
+    expect(texts(p)).toEqual(["Tokyo, Japan", "2024年7月"]);
+    expect(p.height).toBe(full.height);
+    expect(block(p, "location").box).toEqual(block(full, "location").box);
+    expect(block(p, "shotDate").box).toEqual(block(full, "shotDate").box);
+  });
+});
+
 describe("arrangementChanged", () => {
   it("is false for each Layout as the preset sets it", () => {
-    for (const layout of ["classic", "postcard", "instant", "spine"] as const) {
+    for (const layout of ["classic", "postcard", "instant", "gallery", "spine"] as const) {
       expect(arrangementChanged({ ...DEFAULT_SETTINGS, ...layoutPreset(layout) })).toBe(false);
     }
   });

@@ -5,6 +5,7 @@ const LAYOUTS: { value: Layout; label: string }[] = [
   { value: "classic", label: "Classic" },
   { value: "postcard", label: "Postcard" },
   { value: "instant", label: "Instant" },
+  { value: "gallery", label: "Gallery" },
   { value: "spine", label: "Spine" },
 ];
 
