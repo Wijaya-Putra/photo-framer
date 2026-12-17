@@ -16,12 +16,14 @@ import { FrameSection } from "@/components/settings/frame-section";
 import { AspectRatioSection } from "@/components/settings/aspect-ratio-section";
 import { OutputSection } from "@/components/settings/output-section";
 import { LayoutSwitch } from "@/components/settings/layout-switch";
+import { TextBlockOverlay } from "@/components/text-block-overlay";
 import { PostcardSection } from "@/components/settings/postcard-section";
 
 import {
   DEFAULT_SETTINGS,
   FULL,
   layoutPreset,
+  type FramePlan,
   type FrameSettings,
   type Layout,
   type Rotation,
@@ -106,6 +108,7 @@ export default function FramePage() {
 
   // Preview
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewPlan, setPreviewPlan] = useState<FramePlan | null>(null);
   const [isUpdatingPreview, setIsUpdatingPreview] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [downloadWidth, setDownloadWidth] = useState(DEFAULT_DOWNLOAD_WIDTH);
@@ -212,8 +215,9 @@ export default function FramePage() {
 
     renderer
       .render({ ...photoJob(selected, cities), settings, outputWidth: previewWidth, fontFaces: fontFacesOf(settings.textBlocks) })
-      .then(({ blob }) => {
+      .then(({ blob, plan }) => {
         if (request !== latestRequest.current) return;
+        setPreviewPlan(plan);
         setError(null);
         // The Photo or the settings changed, so the last download notice is out of date.
         setSizeNotice(null);
@@ -319,13 +323,15 @@ export default function FramePage() {
           {photo ? (
             <>
               <figure className="relative flex items-center justify-center rounded-xl bg-muted p-4 lg:min-h-0 lg:flex-1 lg:p-8">
-                {previewUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element -- a local blob URL; next/image adds nothing here
-                  <img
-                    src={previewUrl}
-                    alt="Preview of the Framed Photo"
-                    className="h-auto max-h-[75vh] w-auto max-w-full object-contain shadow-lg lg:max-h-full"
-                  />
+                {previewUrl && previewPlan ? (
+                  <TextBlockOverlay plan={previewPlan} onMove={updateBlock}>
+                    {/* eslint-disable-next-line @next/next/no-img-element -- a local blob URL; next/image adds nothing here */}
+                    <img
+                      src={previewUrl}
+                      alt="Preview of the Framed Photo"
+                      className="h-auto max-h-[75vh] w-auto max-w-full object-contain shadow-lg lg:max-h-full"
+                    />
+                  </TextBlockOverlay>
                 ) : (
                   <div className="aspect-square w-full max-w-md" />
                 )}

@@ -20,6 +20,8 @@ export interface TextBlock {
   inset: number;
   /** Space kept free at both ends of the side, along it. */
   margin: number;
+  /** Where the user dropped the text along its side: from the start of the side (left, or top), a fraction of the output width. Wins over `align`. */
+  along?: number;
   /** Where the text sits along its side: start (left or top), center, or end (right or bottom). */
   align: "start" | "center" | "end";
   /** One line. `**bold**` makes bold runs; Fields such as {Model} or {ShotDate:dd} show the data of each Photo. */
@@ -412,7 +414,10 @@ function placeTextBlock(
   // Across the side: from the outer edge. Along the side: by the alignment.
   const [boxAcross, boxAlong] = horizontal ? [box.height, box.width] : [box.width, box.height];
   const along0 = (horizontal ? strip.x : strip.y) + margin;
-  const alongPos = along0 + (b.align === "start" ? 0 : b.align === "center" ? Math.round((room - boxAlong) / 2) : room - boxAlong);
+  const alongPos =
+    b.along !== undefined
+      ? along0 + Math.max(0, Math.min(px(b.along), room - boxAlong))
+      : along0 + (b.align === "start" ? 0 : b.align === "center" ? Math.round((room - boxAlong) / 2) : room - boxAlong);
   const acrossPos = {
     top: strip.y + inset,
     bottom: strip.y + strip.height - inset - boxAcross,
@@ -460,4 +465,45 @@ function paletteSwatches({ palette = [] }: PlanInput, width: number, strip: Rect
     size,
     color,
   }));
+}
+
+/**
+ * Where a Text Block goes when the user drops it with the middle of its box at `point` (output px).
+ * The side is the Frame side under the point; a point on the Photo takes the nearest side, and a corner takes top or bottom.
+ * The box stays on the Frame, so it never lands on the Photo. `inset` and `along` are fractions of the output width.
+ */
+export function dropTextBlock(
+  plan: FramePlan,
+  id: string,
+  point: { x: number; y: number },
+): { side: Side; inset: number; along: number } {
+  const { photo, width, height } = plan;
+  const { box } = plan.textBlocks.find((b) => b.id === id)!;
+  const thickness: Record<Side, number> = {
+    top: photo.y,
+    bottom: height - photo.y - photo.height,
+    left: photo.x,
+    right: width - photo.x - photo.width,
+  };
+  // The distance of the point past each edge of the Photo toward its side; the most positive is the side under the point.
+  const past: Record<Side, number> = {
+    top: photo.y - point.y,
+    bottom: point.y - (photo.y + photo.height),
+    left: photo.x - point.x,
+    right: point.x - (photo.x + photo.width),
+  };
+  // Order top, bottom, left, right: a corner (past two sides) takes the first, and a tie on the Photo takes the first too.
+  const sides = (["top", "bottom", "left", "right"] as const).filter((s) => thickness[s] > 0);
+  const side = sides.reduce((best, s) => (past[s] > past[best] ? s : best), sides[0] ?? "bottom");
+
+  const horizontal = side === "top" || side === "bottom";
+  const [across, along] = horizontal ? [box.height, box.width] : [box.width, box.height];
+  const [centreAcross, centreAlong] = horizontal ? [point.y, point.x] : [point.x, point.y];
+  const total = horizontal ? height : width;
+  const edge = side === "top" || side === "left" ? centreAcross - across / 2 : total - (centreAcross + across / 2);
+  const inset = Math.max(0, Math.min(edge, thickness[side] - across));
+  const start = horizontal ? 0 : photo.y;
+  const length = horizontal ? width : photo.height;
+  const pos = Math.max(0, Math.min(centreAlong - along / 2 - start, length - along));
+  return { side, inset: inset / width, along: pos / width };
 }

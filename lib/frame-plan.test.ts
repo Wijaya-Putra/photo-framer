@@ -5,6 +5,7 @@ import {
   MAX_CANVAS_PIXELS,
   TEXT_SIZES,
   atBase,
+  dropTextBlock,
   layoutPreset,
   pxAtBase,
   parseRatio,
@@ -680,5 +681,55 @@ describe("Fields", () => {
 
   it("plans Classic from Fields", () => {
     expect(texts(plan(fuji))).toEqual(["Shot on FUJIFILM X-M5", "45mm  f/5.6  1/4000s  ISO1250"]);
+  });
+});
+
+describe("dropping a Text Block", () => {
+  // Classic at 1080 wide: Photo {26,26,1028,1028}, Frame sides 26 / 26 / 108 / 26, height 1162.
+  const p = plan(fuji);
+  const px = (fraction: number) => Math.round(fraction * p.width);
+  const place = (point: { x: number; y: number }) => {
+    const drop = dropTextBlock(p, "camera", point);
+    return { side: drop.side, inset: px(drop.inset), along: px(drop.along) };
+  };
+  const box = p.textBlocks[0].box;
+
+  it("keeps the Text Block on the side under the drop", () => {
+    // 30 px below the Photo, on the bottom side, left of centre.
+    const drop = place({ x: 300, y: 1100 });
+    expect(drop.side).toBe("bottom");
+    expect(drop.along).toBe(Math.round(300 - box.width / 2));
+    expect(drop.inset).toBe(1162 - Math.round(1100 + box.height / 2));
+  });
+
+  it("moves the Text Block to another side", () => {
+    expect(place({ x: 10, y: 500 }).side).toBe("left");
+    expect(place({ x: 1070, y: 500 }).side).toBe("right");
+    expect(place({ x: 500, y: 5 }).side).toBe("top");
+  });
+
+  it("puts a drop on the Photo on the nearest side, at the edge of the Photo", () => {
+    const nearBottom = place({ x: 500, y: 1000 });
+    expect(nearBottom.side).toBe("bottom");
+    expect(nearBottom.inset).toBe(1162 - 1054 - box.height); // the box touches the Photo edge
+    const nearLeft = place({ x: 100, y: 500 });
+    expect(nearLeft.side).toBe("left");
+  });
+
+  it("never puts the box on the Photo", () => {
+    for (const point of [{ x: 540, y: 540 }, { x: 40, y: 600 }, { x: 1040, y: 1060 }, { x: 540, y: 1100 }]) {
+      const d = dropTextBlock(p, "camera", point);
+      const placed = plan(fuji, withBlock("camera", { side: d.side, inset: d.inset, along: d.along })).textBlocks.find((b) => b.id === "camera")!;
+      expect(overlaps(placed.box, p.photo)).toBe(false);
+    }
+  });
+
+  it("picks one side at a corner and keeps the Text Block on the Frame", () => {
+    const corner = place({ x: 3, y: 3 });
+    expect(["top", "left"]).toContain(corner.side);
+    expect(place({ x: 3, y: 3 })).toEqual(corner);
+    const far = place({ x: 1079, y: 1161 });
+    expect(far.inset).toBeGreaterThanOrEqual(0);
+    expect(far.along).toBeLessThanOrEqual(px(1) - box.width);
   });
 });
