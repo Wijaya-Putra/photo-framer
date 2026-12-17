@@ -176,7 +176,7 @@ export interface PlanInput {
   photo: { width: number; height: number }; // upright from the EXIF orientation, before the Rotation
   rotation?: Rotation;
   /** The data of the Photo that the Fields fill in from (see photo-data.ts). */
-  data: Pick<PhotoData, "fields" | "shotDate">;
+  data: Pick<PhotoData, "fields" | "shotDate" | "shutterCount">;
   settings: FrameSettings;
   outputWidth: OutputWidth;
   /** The text of {Location}: the place the GPS data gives, or "". */
@@ -289,11 +289,17 @@ export type MeasureText = (run: TextRun, font: string, size: number) => number;
 const estimateText: MeasureText = (run, _font, size) => run.text.length * size * 0.55;
 
 /** The names that a Field can have. */
-export const FIELD_NAMES = [...PHOTO_FIELDS, "ShotDate", "Location"] as const;
+export const FIELD_NAMES = [...PHOTO_FIELDS, "ShotDate", "Location", "ShutterCount"] as const;
 
 /** The value of a Field ("" with no data), or undefined for a name or format that no Field has. */
 function fieldValue(name: string, format: string | undefined, { data, location = "" }: Pick<PlanInput, "data" | "location">) {
   if (name === "ShotDate") return formatShotDate(data.shotDate, format);
+  if (name === "ShutterCount") {
+    // The format is the number of last digits to show, with leading zeros: 12345 gives "345" and 46 gives "046".
+    if (format !== undefined && !/^[1-9]\d*$/.test(format)) return undefined;
+    const count = data.shutterCount === null ? "" : String(data.shutterCount);
+    return format === undefined ? count : count && count.slice(-Number(format)).padStart(Number(format), "0");
+  }
   if (format !== undefined) return undefined;
   if (name === "Location") return location;
   return (PHOTO_FIELDS as readonly string[]).includes(name) ? (data.fields[name as keyof PhotoData["fields"]] ?? "") : undefined;
@@ -303,16 +309,21 @@ function fieldValue(name: string, format: string | undefined, { data, location =
 function fillFields(text: string, input: Pick<PlanInput, "data" | "location">): string | null {
   let fields = 0;
   let filled = 0;
+  let missingCount = false;
   // A Field with no data goes with the spaces before it.
   const out = text.replace(/(\s*)\{(\w+)(?::([^{}]*))?\}/g, (match, before: string, name: string, format?: string) => {
     const value = fieldValue(name, format, input)?.trim();
     if (value === undefined) return match; // an unknown name shows as typed
     fields++;
-    if (!value) return "";
+    if (!value) {
+      // A Text Block with a Shutter Count Field needs a Shutter Count, so "#15-" never shows as "#-".
+      if (name === "ShutterCount") missingCount = true;
+      return "";
+    }
     filled++;
     return before + value;
   });
-  return fields > 0 && filled === 0 ? null : out.trim();
+  return missingCount || (fields > 0 && filled === 0) ? null : out.trim();
 }
 
 /** "a **b** c" as runs: the parts between ** are bold. */
