@@ -20,6 +20,7 @@ import {
   type Rotation,
   type TextBlock,
 } from "./frame-plan";
+import { blocksWithEdits } from "./batch";
 import { NO_PHOTO_DATA, photoData, type ExifTags, type PhotoData } from "./photo-data";
 
 // ExifReader tags of the README sample Photo.
@@ -757,6 +758,33 @@ describe("dropping a Text Block", () => {
     const far = place({ x: 1079, y: 1161 });
     expect(far.inset).toBeGreaterThanOrEqual(0);
     expect(far.along).toBeLessThanOrEqual(px(1) - box.width);
+  });
+});
+
+describe("Text Edits through planFrame", () => {
+  const planWith = (edits: Record<string, string>, change: Partial<TextBlock> = {}) =>
+    plan(fuji, { textBlocks: blocksWithEdits(withBlock("camera", change).textBlocks!, edits) });
+
+  it("shows the Text Edit with its Fields and bold mark, in place of the Batch text", () => {
+    const p = planWith({ camera: "Taken with **{Model}**" });
+    expect(p.textBlocks[0].runs).toEqual([
+      { text: "Taken with ", bold: false },
+      { text: "X-M5", bold: true },
+    ]);
+  });
+
+  it("leaves the Batch text of a Photo with no Text Edit", () => {
+    expect(texts(planWith({}))[0]).toBe("Shot on FUJIFILM X-M5");
+  });
+
+  it("keeps the Text Edit when the Text Block moves or changes its style", () => {
+    const p = planWith({ camera: "Mine" }, { align: "end", inset: atBase(30), size: atBase(20), weight: "bold" });
+    expect(texts(p)[0]).toBe("Mine");
+    expect(p.textBlocks[0].runs).toEqual([{ text: "Mine", bold: true }]);
+  });
+
+  it("hides the Text Block when the Text Edit is empty", () => {
+    expect(texts(planWith({ camera: "" }))).toEqual(["45mm  f/5.6  1/4000s  ISO1250"]);
   });
 });
 

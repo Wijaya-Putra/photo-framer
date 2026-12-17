@@ -69,10 +69,14 @@ interface TextBlockSectionProps {
   onBlockChange: (id: string, change: Partial<TextBlock>) => void;
   onAdd: () => void;
   onDelete: (id: string) => void;
+  /** The Text Edits of the Selected Photo, or null with no Photo. */
+  edits: Record<string, string> | null;
+  onEdit: (id: string, text: string) => void;
+  onResetEdit: (id: string) => void;
 }
 
 /** The Text Blocks of the whole Batch: edit, restyle, add and delete. */
-export function TextBlockSection({ blocks, onBlockChange, onAdd, onDelete }: TextBlockSectionProps) {
+export function TextBlockSection({ blocks, onBlockChange, onAdd, onDelete, edits, onEdit, onResetEdit }: TextBlockSectionProps) {
   const inputs = useRef(new Map<string, HTMLInputElement>());
 
   // The input keeps its selection after a click on a button, so the insert goes where the cursor was.
@@ -117,6 +121,19 @@ export function TextBlockSection({ blocks, onBlockChange, onAdd, onDelete }: Tex
                   onChange={(e) => onBlockChange(b.id, { text: e.target.value })}
                 />
               </Field>
+              {edits && (
+                <Field>
+                  <FieldLabel htmlFor={`edit-${b.id}`}>Text for this Photo (**bold**, Fields)</FieldLabel>
+                  <div className="flex gap-2">
+                    <Input id={`edit-${b.id}`} value={edits[b.id] ?? b.text} onChange={(e) => onEdit(b.id, e.target.value)} />
+                    {b.id in edits && (
+                      <Button variant="outline" onClick={() => onResetEdit(b.id)} aria-label={`Reset the text of ${name} for this Photo`}>
+                        Reset
+                      </Button>
+                    )}
+                  </div>
+                </Field>
+              )}
               <div className="flex flex-wrap gap-1.5">
                 <DropdownMenu>
                   <DropdownMenuTrigger render={<Button variant="outline" size="sm" aria-label={`Insert a Field in ${name}`} />}>
