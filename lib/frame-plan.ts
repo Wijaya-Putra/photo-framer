@@ -36,12 +36,17 @@ export interface TextBlock {
   rotation: Rotation;
 }
 
-/** The Palette: a row of squares on the right Frame side. */
-// shortcut: the Palette only sits on the right side, bottom right; make it a movable item like a Text Block when #43 comes.
-export interface PaletteItem {
-  /** From the right edge of the Framed Photo to the right edge of the Palette. */
-  inset: number;
+/** Where a block sits on a Frame side. Text Blocks and the Palette use the same place. */
+export type BlockPlace = Pick<TextBlock, "side" | "inset" | "margin" | "along" | "align">;
+
+/** The Palette: a row of squares on a Frame side, placed like a Text Block. */
+export interface PaletteItem extends BlockPlace {
+  /** The width of one square, a fraction of the output width. It shrinks to fit the Frame side. */
+  size: number;
 }
+
+/** The id of the Palette for dropping and moving, like the id of a Text Block. */
+export const PALETTE_ID = "palette";
 
 /** Shared settings. Every size is a fraction of the output width. */
 export interface FrameSettings {
@@ -87,7 +92,8 @@ export function layoutPreset(layout: Layout): Pick<FrameSettings, "layout" | "fr
         block({ id: "location", side: "right", inset: atBase(26), size: atBase(40), text: "{Location}", weight: "bold", rotation: 90, align: "start" }),
         block({ id: "shotDate", side: "right", inset: atBase(82), size: atBase(18), text: "{ShotDate}", rotation: 90, align: "start" }),
       ],
-      palette: { inset: atBase(26) },
+      // Bottom right of the right column: squares of a fifth of the column, 26 px from the right edge.
+      palette: { side: "right", inset: atBase(26), margin: 0, align: "end", size: atBase(57.2) },
     };
   }
   if (layout === "instant") {
@@ -204,7 +210,9 @@ export interface FramePlan {
   /** Where the Photo goes on the Framed Photo, in output pixels. */
   photo: Rect;
   textBlocks: PlacedTextBlock[];
-  /** The Palette, from left to right; empty when the settings have no Palette. */
+  /** The place of the Palette, or null when it is not shown (no Palette in the settings, no colours, or no room). */
+  palette: { box: Rect } | null;
+  /** The Palette squares, from left to right; empty when `palette` is null. */
   swatches: Swatch[];
   /** True when the asked-for size passed MAX_CANVAS_PIXELS, so the plan is smaller than asked. */
   reduced: boolean;
@@ -407,21 +415,18 @@ function layout(input: PlanInput, outputWidth: number): Omit<FramePlan, "reduced
     right: { x: width - sides.right, y: sides.top, width: sides.right, height: photoHeight },
   };
 
-  const swatches = settings.palette ? paletteSwatches(input, width, strips.right, settings.palette) : [];
-  // The Text Blocks on the right side stop above the Palette.
-  const end = swatches.length ? swatches[0].y - Math.round(swatches[0].size / 2) : null;
+  const swatches = settings.palette ? paletteSwatches(input, width, strips[settings.palette.side], settings.palette) : [];
 
   const textBlocks: PlacedTextBlock[] = [];
   for (const b of settings.textBlocks) {
-    const strip = { ...strips[b.side] };
-    if (b.side === "right" && end !== null) strip.height = Math.max(0, end - strip.y);
-    const placed = placeTextBlock(b, strip, { width, measure: input.measure ?? estimateText }, input, frameColor);
+    const placed = placeTextBlock(b, strips[b.side], { width, measure: input.measure ?? estimateText }, input, frameColor);
     if (placed) textBlocks.push(placed);
   }
 
   return {
     width,
     height,
+    palette: swatches.length ? { box: swatchBox(swatches) } : null,
     swatches,
     textBlocks,
     frameColor,
@@ -447,18 +452,13 @@ function placeTextBlock(
   const runs = text === null ? [] : parseRuns(text, b.weight === "bold");
   if (!runs.some((r) => r.text.trim())) return null;
 
-  const px = (fraction: number) => Math.max(0, Math.round(fraction * width));
   const horizontal = b.side === "top" || b.side === "bottom";
-  const thickness = horizontal ? strip.height : strip.width;
-  const stripLength = horizontal ? strip.width : strip.height;
-  const margin = px(b.margin);
-  const room = stripLength - 2 * margin; // along the side
-  if (thickness < 1 || room < 1) return null;
-  const inset = Math.min(px(b.inset), thickness - 1);
-  const free = thickness - inset; // across the side
+  const space = spaceOf(b, strip, width);
+  if (!space) return null;
+  const { free, room } = space;
 
   // Shrink until the box fits the side, across and along.
-  let size = Math.max(1, px(b.size));
+  let size = Math.max(1, Math.round(b.size * width));
   let length: number;
   let lineH: number;
   let box: { width: number; height: number };
@@ -472,22 +472,7 @@ function placeTextBlock(
     size = Math.max(1, Math.min(size - 1, Math.floor(size * Math.min(free / across, room / along))));
   }
 
-  // Across the side: from the outer edge. Along the side: by the alignment.
-  const [boxAcross, boxAlong] = horizontal ? [box.height, box.width] : [box.width, box.height];
-  const along0 = (horizontal ? strip.x : strip.y) + margin;
-  const alongPos =
-    b.along !== undefined
-      ? along0 + Math.max(0, Math.min(px(b.along), room - boxAlong))
-      : along0 + (b.align === "start" ? 0 : b.align === "center" ? Math.round((room - boxAlong) / 2) : room - boxAlong);
-  const acrossPos = {
-    top: strip.y + inset,
-    bottom: strip.y + strip.height - inset - boxAcross,
-    left: strip.x + inset,
-    right: strip.x + strip.width - inset - boxAcross,
-  }[b.side];
-  const rect: Rect = horizontal
-    ? { x: alongPos, y: acrossPos, ...box }
-    : { x: acrossPos, y: alongPos, ...box };
+  const rect = placeBox(b, strip, width, box);
 
   // The baseline starts at the corner of the box that the text starts from after the turn.
   const up = ascent(size);
@@ -512,24 +497,65 @@ function placeTextBlock(
   };
 }
 
-/** The Palette: up to 3 squares in a row at the bottom right of the right Frame side, its bottom in line with the Photo bottom. */
+/** The room of a block on its Frame side in px: across the side, and along it between the margins. Null with no room. */
+function spaceOf(b: BlockPlace, strip: Rect, width: number) {
+  const px = (fraction: number) => Math.max(0, Math.round(fraction * width));
+  const horizontal = b.side === "top" || b.side === "bottom";
+  const thickness = horizontal ? strip.height : strip.width;
+  const room = (horizontal ? strip.width : strip.height) - 2 * px(b.margin);
+  if (thickness < 1 || room < 1) return null;
+  return { free: thickness - Math.min(px(b.inset), thickness - 1), room };
+}
+
+/** The box of a block on its Frame side. Across the side: from the outer edge. Along the side: where it was dropped, else by the alignment. */
+function placeBox(b: BlockPlace, strip: Rect, width: number, box: { width: number; height: number }): Rect {
+  const px = (fraction: number) => Math.max(0, Math.round(fraction * width));
+  const horizontal = b.side === "top" || b.side === "bottom";
+  const [thickness, length] = horizontal ? [strip.height, strip.width] : [strip.width, strip.height];
+  const [boxAcross, boxAlong] = horizontal ? [box.height, box.width] : [box.width, box.height];
+  const inset = Math.min(px(b.inset), thickness - 1);
+  const margin = px(b.margin);
+  const room = length - 2 * margin;
+  const along0 = (horizontal ? strip.x : strip.y) + margin;
+  const alongPos =
+    b.along !== undefined
+      ? along0 + Math.max(0, Math.min(px(b.along), room - boxAlong))
+      : along0 + (b.align === "start" ? 0 : b.align === "center" ? Math.round((room - boxAlong) / 2) : room - boxAlong);
+  const acrossPos = {
+    top: strip.y + inset,
+    bottom: strip.y + strip.height - inset - boxAcross,
+    left: strip.x + inset,
+    right: strip.x + strip.width - inset - boxAcross,
+  }[b.side];
+  return horizontal ? { x: alongPos, y: acrossPos, ...box } : { x: acrossPos, y: alongPos, ...box };
+}
+
+/** The box around the Palette squares. */
+function swatchBox(swatches: Swatch[]): Rect {
+  const last = swatches[swatches.length - 1];
+  return { x: swatches[0].x, y: swatches[0].y, width: last.x + last.size - swatches[0].x, height: swatches[0].size };
+}
+
+/** The Palette: up to 3 squares in a row, placed like a Text Block, and shrunk until the row fits its Frame side. */
 function paletteSwatches({ palette = [] }: PlanInput, width: number, strip: Rect, item: PaletteItem): Swatch[] {
-  const inset = Math.round(item.inset * width);
-  const right = width - inset;
-  const column = strip.width - 2 * inset;
-  const size = Math.max(1, Math.round(column * 0.2));
-  const gap = Math.round(size * 0.25);
-  const bottom = strip.y + strip.height;
-  return palette.slice(0, 3).map((color, i, all) => ({
-    x: right - (all.length - i) * size - (all.length - 1 - i) * gap,
-    y: bottom - size,
-    size,
-    color,
-  }));
+  const colors = palette.slice(0, 3);
+  const space = spaceOf(item, strip, width);
+  if (!colors.length || !space) return [];
+  // The row is across the squares wide and one square high; on the left and right sides "across" is its width.
+  const horizontal = item.side === "top" || item.side === "bottom";
+  const rowOf = (size: number) => ({ size, gap: Math.round(size * 0.25), width: colors.length * size + (colors.length - 1) * Math.round(size * 0.25) });
+  let row = rowOf(Math.max(1, Math.round(item.size * width)));
+  while (row.size > 1) {
+    const [across, along] = horizontal ? [row.size, row.width] : [row.width, row.size];
+    if (across <= space.free && along <= space.room) break;
+    row = rowOf(row.size - 1);
+  }
+  const box = placeBox(item, strip, width, { width: row.width, height: row.size });
+  return colors.map((color, i) => ({ x: box.x + i * (row.size + row.gap), y: box.y, size: row.size, color }));
 }
 
 /**
- * Where a Text Block goes when the user drops it with the middle of its box at `point` (output px).
+ * Where a Text Block, or the Palette (PALETTE_ID), goes when the user drops it with the middle of its box at `point` (output px).
  * The side is the Frame side under the point; a point on the Photo takes the nearest side, and a corner takes top or bottom.
  * The box stays on the Frame, so it never lands on the Photo. `inset` and `along` are fractions of the output width.
  */
@@ -539,7 +565,7 @@ export function dropTextBlock(
   point: { x: number; y: number },
 ): { side: Side; inset: number; along: number } {
   const { photo, width, height } = plan;
-  const { box } = plan.textBlocks.find((b) => b.id === id)!;
+  const { box } = (id === PALETTE_ID ? plan.palette : plan.textBlocks.find((b) => b.id === id))!;
   const thickness: Record<Side, number> = {
     top: photo.y,
     bottom: height - photo.y - photo.height,

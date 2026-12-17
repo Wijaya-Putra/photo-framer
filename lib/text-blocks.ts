@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, atBase, layoutPreset, type FrameSettings, type TextBlock } from "./frame-plan";
+import { DEFAULT_SETTINGS, atBase, layoutPreset, type FrameSettings, type PaletteItem, type TextBlock } from "./frame-plan";
 
 /** `text` with `insert` in place of the selection start..end, and where the cursor goes after. */
 export function insertAtCursor(text: string, start: number, end: number, insert: string) {
@@ -24,6 +24,9 @@ export function addTextBlock(blocks: readonly TextBlock[]): TextBlock[] {
   };
   return [...blocks, added];
 }
+
+/** A Palette at the bottom right of the bottom Frame side, small enough for any Layout. */
+export const addPalette = (): PaletteItem => ({ side: "bottom", inset: atBase(8), margin: atBase(26), align: "end", size: atBase(24) });
 
 /** Every shared setting back to its default. The Text Blocks, the Frame sides and the Palette come from the current Layout. */
 export function resetSettings(current: Pick<FrameSettings, "layout">): FrameSettings {

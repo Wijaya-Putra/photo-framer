@@ -21,6 +21,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Separator } from "@/components/ui/separator";
 import { PhotoDropZone } from "@/components/photo-drop-zone";
 import { ThemeSwitch } from "@/components/theme-switch";
+import { PaletteSection } from "@/components/settings/palette-section";
 import { TextBlockSection } from "@/components/settings/text-block-section";
 import { FrameSection } from "@/components/settings/frame-section";
 import { AspectRatioSection } from "@/components/settings/aspect-ratio-section";
@@ -32,14 +33,16 @@ import {
   DEFAULT_SETTINGS,
   arrangementChanged,
   FULL,
+  PALETTE_ID,
   layoutPreset,
   type FramePlan,
   type FrameSettings,
   type Layout,
+  type PaletteItem,
   type Rotation,
   type TextBlock,
 } from "@/lib/frame-plan";
-import { addTextBlock, resetSettings as settingsAfterReset } from "@/lib/text-blocks";
+import { addPalette, addTextBlock, resetSettings as settingsAfterReset } from "@/lib/text-blocks";
 import { createRenderer, type RenderJob, type Renderer } from "@/lib/renderer";
 import { fontFaceRulesInDocument, fontFacesFor } from "@/lib/font-faces";
 import { makeThumbnail, readExif, saveFile } from "@/lib/photo-files";
@@ -111,6 +114,8 @@ export default function FramePage() {
   const updateSettings = (change: Partial<FrameSettings>) => setSettings((s) => ({ ...s, ...change }));
   const updateBlock = (id: string, change: Partial<TextBlock>) =>
     setSettings((s) => ({ ...s, textBlocks: s.textBlocks.map((b) => (b.id === id ? { ...b, ...change } : b)) }));
+  const updatePalette = (change: Partial<PaletteItem>) =>
+    setSettings((s) => ({ ...s, palette: s.palette && { ...s.palette, ...change } }));
   // Picking a Layout replaces the Frame sides, the Text Blocks and the Palette; the Aspect Ratio and the colour stay.
   const applyLayout = (layout: Layout) => setSettings((s) => ({ ...s, ...layoutPreset(layout) }));
   // After the user changed the arrangement, the app asks before it replaces it.
@@ -344,7 +349,7 @@ export default function FramePage() {
             <>
               <figure className="relative flex items-center justify-center rounded-xl bg-muted p-4 lg:min-h-0 lg:flex-1 lg:p-8">
                 {previewUrl && previewPlan ? (
-                  <TextBlockOverlay plan={previewPlan} onMove={updateBlock}>
+                  <TextBlockOverlay plan={previewPlan} onMove={(id, move) => (id === PALETTE_ID ? updatePalette(move) : updateBlock(id, move))}>
                     {/* eslint-disable-next-line @next/next/no-img-element -- a local blob URL; next/image adds nothing here */}
                     <img
                       src={previewUrl}
@@ -424,6 +429,10 @@ export default function FramePage() {
             edits={selected?.textEdits ?? null}
             onEdit={(blockId, text) => selectedId && setBatch((b) => setTextEdit(b, selectedId, blockId, text))}
             onResetEdit={(blockId) => selectedId && setBatch((b) => resetTextEdit(b, selectedId, blockId))}
+          />
+          <PaletteSection
+            shown={settings.palette !== null}
+            onShownChange={(shown) => setSettings((s) => ({ ...s, palette: shown ? addPalette() : null }))}
           />
           <Separator />
           <FrameSection settings={settings} onSettingsChange={updateSettings} />
