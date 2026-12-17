@@ -68,6 +68,14 @@ describe("Text Blocks in Classic", () => {
     ]);
   });
 
+  it("keeps the space before the camera name out of the bold text when the Photo has no Make", () => {
+    const p = plan(photoData({ ...fujiTags, Make: undefined }));
+    expect(p.textBlocks[0].runs).toEqual([
+      { text: "Shot on ", bold: false },
+      { text: "X-M5", bold: true },
+    ]);
+  });
+
   it("leaves out the whole Camera Line, with 'Shot on', when the Photo has no camera name", () => {
     const p = plan(photoData({ ...fujiTags, Make: undefined, Model: undefined }));
     expect(texts(p)).toEqual(["45mm  f/5.6  1/4000s  ISO1250"]);
