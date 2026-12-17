@@ -11,13 +11,12 @@ import { Spinner } from "@/components/ui/spinner";
 import { Separator } from "@/components/ui/separator";
 import { PhotoDropZone } from "@/components/photo-drop-zone";
 import { ThemeSwitch } from "@/components/theme-switch";
-import { CaptionSection } from "@/components/settings/caption-section";
+import { TextBlockSection } from "@/components/settings/text-block-section";
 import { FrameSection } from "@/components/settings/frame-section";
 import { AspectRatioSection } from "@/components/settings/aspect-ratio-section";
 import { OutputSection } from "@/components/settings/output-section";
 import { LayoutSwitch } from "@/components/settings/layout-switch";
 import { TextBlockOverlay } from "@/components/text-block-overlay";
-import { PostcardSection } from "@/components/settings/postcard-section";
 
 import {
   DEFAULT_SETTINGS,
@@ -29,6 +28,7 @@ import {
   type Rotation,
   type TextBlock,
 } from "@/lib/frame-plan";
+import { addTextBlock, resetSettings as settingsAfterReset } from "@/lib/text-blocks";
 import { createRenderer, type RenderJob, type Renderer } from "@/lib/renderer";
 import { fontFaceRulesInDocument, fontFacesFor } from "@/lib/font-faces";
 import { makeThumbnail, readExif, saveFile } from "@/lib/photo-files";
@@ -93,13 +93,8 @@ export default function FramePage() {
   const updateSettings = (change: Partial<FrameSettings>) => setSettings((s) => ({ ...s, ...change }));
   const updateBlock = (id: string, change: Partial<TextBlock>) =>
     setSettings((s) => ({ ...s, textBlocks: s.textBlocks.map((b) => (b.id === id ? { ...b, ...change } : b)) }));
-  // Until the Text Block list comes, one Font control sets the Font of every Text Block.
-  const font = (settings.textBlocks[0]?.font ?? "sans") as Font;
-  const setFont = (next: Font) => setSettings((s) => ({ ...s, textBlocks: s.textBlocks.map((b) => ({ ...b, font: next })) }));
-  // Picking a Layout replaces the Frame sides, the Text Blocks and the Palette; the Aspect Ratio, the colour and the Font stay.
-  const changeLayout = (layout: Layout) =>
-    setSettings((s) => ({ ...s, ...layoutPreset(layout), textBlocks: layoutPreset(layout).textBlocks.map((b) => ({ ...b, font })) }));
-  const isPostcard = settings.layout === "postcard";
+  // Picking a Layout replaces the Frame sides, the Text Blocks and the Palette; the Aspect Ratio and the colour stay.
+  const changeLayout = (layout: Layout) => setSettings((s) => ({ ...s, ...layoutPreset(layout) }));
   // The city list for the Location (ADR 0002): it loads when a Text Block uses {Location}.
   const usesLocation = settings.textBlocks.some((b) => b.text.includes("{Location"));
   const [cities, setCities] = useState<Cities | null>(null);
@@ -193,9 +188,9 @@ export default function FramePage() {
     }
   };
 
-  // Reset: every shared setting back to its default; the Batch and per-Photo edits stay. One render, so one Preview update.
+  // Reset: every shared setting back to its default, with the Text Blocks of the current Layout; the Batch and per-Photo edits stay. One render, so one Preview update.
   const resetSettings = () => {
-    setSettings(DEFAULT_SETTINGS);
+    setSettings((s) => settingsAfterReset(s));
     setCustomRatio(null);
     setDownloadWidth(DEFAULT_DOWNLOAD_WIDTH);
     setSizeNotice(null);
@@ -393,21 +388,12 @@ export default function FramePage() {
         {/* Settings panel: right on a desktop, after the Preview on a phone */}
         <aside className="flex flex-col gap-6 rounded-xl border bg-card p-4 text-card-foreground lg:overflow-y-auto lg:[scrollbar-width:none]">
           <LayoutSwitch layout={settings.layout} onLayoutChange={changeLayout} />
-          {isPostcard ? (
-            <PostcardSection
-              settings={settings}
-              onBlockChange={updateBlock}
-              font={font}
-              onFontChange={setFont}
-            />
-          ) : (
-            <CaptionSection
-              settings={settings}
-              onBlockChange={updateBlock}
-              font={font}
-              onFontChange={setFont}
-            />
-          )}
+          <TextBlockSection
+            blocks={settings.textBlocks}
+            onBlockChange={updateBlock}
+            onAdd={() => setSettings((s) => ({ ...s, textBlocks: addTextBlock(s.textBlocks) }))}
+            onDelete={(id) => setSettings((s) => ({ ...s, textBlocks: s.textBlocks.filter((b) => b.id !== id) }))}
+          />
           <Separator />
           <FrameSection settings={settings} onSettingsChange={updateSettings} />
           <Separator />
