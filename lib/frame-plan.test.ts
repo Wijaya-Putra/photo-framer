@@ -13,11 +13,13 @@ import {
   type FramePlan,
   type FrameSettings,
   type OutputWidth,
+  type PaletteItem,
   type PlacedTextBlock,
   type Rect,
   type Rotation,
   type TextBlock,
 } from "./frame-plan";
+import { addPalette } from "./text-blocks";
 import { NO_PHOTO_DATA, photoData, type ExifTags, type PhotoData } from "./photo-data";
 
 // ExifReader tags of the README sample Photo.
@@ -739,5 +741,88 @@ describe("dropping a Text Block", () => {
     const far = place({ x: 1079, y: 1161 });
     expect(far.inset).toBeGreaterThanOrEqual(0);
     expect(far.along).toBeLessThanOrEqual(px(1) - box.width);
+  });
+});
+
+describe("the Palette as a movable block", () => {
+  const colors = ["#ff0000", "#00ff00", "#0000ff"];
+  const plant = (palette: Partial<PaletteItem> | null, overrides: Partial<FrameSettings> = {}, outputWidth: OutputWidth = 1080) =>
+    planFrame({
+      photo: landscape,
+      data: fuji,
+      palette: colors,
+      settings: { ...DEFAULT_SETTINGS, ...overrides, palette: palette && { ...addPalette(), ...palette } },
+      outputWidth,
+    });
+  const strip = (p: FramePlan) => ({ x: 0, y: p.photo.y + p.photo.height, width: p.width, height: p.height - p.photo.y - p.photo.height });
+  const box = (p: FramePlan) => p.palette!.box;
+
+  it("adds to Classic on the bottom Frame side, off the Photo, with the colours in order", () => {
+    const p = plant({});
+    expect(p.swatches.map((s) => s.color)).toEqual(colors);
+    expect(overlaps(box(p), p.photo)).toBe(false);
+    expect(box(p).y).toBeGreaterThanOrEqual(strip(p).y);
+    expect(box(p).y + box(p).height).toBeLessThanOrEqual(p.height);
+    // The swatches fill the box, left to right.
+    expect(p.swatches[0].x).toBe(box(p).x);
+    expect(p.swatches[2].x + p.swatches[2].size).toBe(box(p).x + box(p).width);
+  });
+
+  it("has no Palette in the plan when the settings have none, or no colours came", () => {
+    const p = plant(null);
+    expect([p.palette, p.swatches]).toEqual([null, []]);
+    const none = planFrame({ photo: landscape, data: fuji, settings: { ...DEFAULT_SETTINGS, palette: addPalette() }, outputWidth: 1080 });
+    expect([none.palette, none.swatches]).toEqual([null, []]);
+  });
+
+  it("does not show on a Frame side with no room", () => {
+    expect(plant({ side: "left" }, { frame: { ...DEFAULT_SETTINGS.frame, left: 0 } }).palette).toBeNull();
+  });
+
+  it("sits where the user drops it, by side and along the side", () => {
+    const p = plant({ side: "left", inset: atBase(2), margin: 0, along: atBase(300) });
+    expect(box(p).x + box(p).width).toBeLessThanOrEqual(p.photo.x);
+    expect(box(p).y).toBe(p.photo.y + 300);
+  });
+
+  it("shrinks to fit its Frame side, across and along", () => {
+    const p = plant({ size: 1 }); // 1080 px squares on a 108 px side
+    const b = box(p);
+    expect(b.height).toBeLessThanOrEqual(108);
+    expect(b.width).toBeLessThanOrEqual(p.width);
+    expect(overlaps(b, p.photo)).toBe(false);
+    const left = plant({ side: "left", size: 1 });
+    expect(box(left).x + box(left).width).toBeLessThanOrEqual(left.photo.x);
+    expect(box(left).height).toBeLessThanOrEqual(left.photo.height);
+  });
+
+  it("keeps Postcard at its defaults: three squares at the bottom right of the right column", () => {
+    const p = planFrame({
+      photo: landscape,
+      data: fuji,
+      palette: colors,
+      settings: { ...DEFAULT_SETTINGS, ...layoutPreset("postcard") },
+      outputWidth: 1080,
+    });
+    expect(p.swatches).toEqual([
+      { x: 855, y: 685, size: 57, color: "#ff0000" },
+      { x: 926, y: 685, size: 57, color: "#00ff00" },
+      { x: 997, y: 685, size: 57, color: "#0000ff" },
+    ]);
+  });
+
+  it("never puts a dragged Palette on the Photo", () => {
+    const p = plant({});
+    for (const point of [{ x: 540, y: 540 }, { x: 40, y: 600 }, { x: 1040, y: 20 }, { x: 540, y: 1100 }]) {
+      const d = dropTextBlock(p, "palette", point);
+      expect(overlaps(box(plant(d)), p.photo)).toBe(false);
+    }
+  });
+
+  it("drops the Palette like a Text Block: the middle of its box at the point", () => {
+    const p = plant({});
+    const d = dropTextBlock(p, "palette", { x: 300, y: 1100 });
+    expect(d.side).toBe("bottom");
+    expect(Math.round(d.along * 1080)).toBe(Math.round(300 - box(p).width / 2));
   });
 });

@@ -2,7 +2,7 @@
 
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 
-import { dropTextBlock, type FramePlan, type TextBlock } from "@/lib/frame-plan";
+import { PALETTE_ID, dropTextBlock, type FramePlan, type Rect, type TextBlock } from "@/lib/frame-plan";
 
 type Move = Pick<TextBlock, "side" | "inset" | "along">;
 
@@ -18,7 +18,7 @@ const ARROWS: Record<string, [number, number]> = {
 };
 
 /**
- * The Preview with an outline box over each Text Block of its Frame Plan.
+ * The Preview with an outline box over each Text Block and the Palette of its Frame Plan.
  * The user drags a box, or selects it and moves it with the arrow keys; `onMove` runs once per drop.
  * The boxes use percentages of the plan, so they stay on their Text Blocks when the window resizes.
  */
@@ -38,8 +38,16 @@ export function TextBlockOverlay({
 
   const scale = () => plan.width / (area.current?.getBoundingClientRect().width || plan.width);
 
+  // The movable boxes: the Text Blocks and the Palette.
+  const items: { id: string; label: string; box: Rect }[] = plan.textBlocks.map((b) => ({
+    id: b.id,
+    label: `Move the text ${b.runs.map((r) => r.text).join("")}`,
+    box: b.box,
+  }));
+  if (plan.palette) items.push({ id: PALETTE_ID, label: "Move the Palette", box: plan.palette.box });
+
   const drop = (id: string, dx: number, dy: number) => {
-    const { box } = plan.textBlocks.find((b) => b.id === id)!;
+    const { box } = items.find((b) => b.id === id)!;
     onMove(id, dropTextBlock(plan, id, { x: box.x + box.width / 2 + dx, y: box.y + box.height / 2 + dy }));
   };
 
@@ -74,14 +82,14 @@ export function TextBlockOverlay({
   return (
     <div ref={area} className="relative inline-block max-w-full leading-[0]">
       {children}
-      {plan.textBlocks.map((b) => {
+      {items.map((b) => {
         const d = drag && drag.plan === plan && drag.id === b.id ? drag : null;
         return (
           <div
             key={b.id}
             role="button"
             tabIndex={0}
-            aria-label={`Move the text ${b.runs.map((r) => r.text).join("")}`}
+            aria-label={b.label}
             onPointerDown={down}
             onPointerMove={(e) => move(e, b.id)}
             onPointerUp={(e) => up(e, b.id)}
