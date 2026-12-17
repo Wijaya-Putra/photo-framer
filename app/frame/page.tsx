@@ -22,8 +22,6 @@ import {
   DEFAULT_SETTINGS,
   FULL,
   layoutPreset,
-  type CaptionEdits,
-  type Exif,
   type FrameSettings,
   type Layout,
   type Rotation,
@@ -34,30 +32,24 @@ import { fontFaceRulesInDocument, fontFacesFor } from "@/lib/font-faces";
 import { makeThumbnail, readExif, saveFile } from "@/lib/photo-files";
 import { FONTS, type Font } from "@/app/fonts";
 import { framedFileNames, zipName } from "@/lib/download-name";
-import { loadCities, postcardText, type Cities, type Gps } from "@/lib/location";
+import { loadCities, nearestLocation, type Cities } from "@/lib/location";
+import type { PhotoData } from "@/lib/photo-data";
 import { cn } from "@/lib/utils";
 import {
   MAX_BATCH_SIZE,
-  editCaption,
-  editPostcard,
   fitToBatch,
   isHeic,
   rotatePhoto,
   selectionAfterRemove,
-  type PostcardEdits,
 } from "@/lib/batch";
 
 /** A Photo in the Batch. Only the file reference and a small thumbnail stay in memory. */
 interface BatchPhoto {
   id: string;
   file: File;
-  exif: Exif;
+  data: PhotoData;
   thumbnailUrl: string;
   rotation: Rotation;
-  captionEdits: CaptionEdits;
-  gps: Gps | null;
-  shotDate: string; // from the EXIF data
-  postcardEdits: PostcardEdits;
 }
 const MAX_PREVIEW_WIDTH = 2160;
 const DEFAULT_DOWNLOAD_WIDTH = "1080";
@@ -66,10 +58,9 @@ const REDUCED_NOTICE = "A bigger Framed Photo is past the canvas limit of this b
 /** The per-Photo part of a render job. */
 const photoJob = (p: BatchPhoto, cities: Cities | null) => ({
   file: p.file,
-  exif: p.exif,
+  data: p.data,
   rotation: p.rotation,
-  captionEdits: p.captionEdits,
-  postcardText: postcardText(p, cities),
+  location: cities && p.data.gps ? nearestLocation(cities, p.data.gps) : "",
 });
 
 /** The @font-face rules of each Font the Text Blocks use, for the render worker. Browser only. */
@@ -107,7 +98,8 @@ export default function FramePage() {
   const changeLayout = (layout: Layout) =>
     setSettings((s) => ({ ...s, ...layoutPreset(layout), textBlocks: layoutPreset(layout).textBlocks.map((b) => ({ ...b, font })) }));
   const isPostcard = settings.layout === "postcard";
-  // The city list for the Location (ADR 0002): it loads only for Postcard.
+  // The city list for the Location (ADR 0002): it loads when a Text Block uses {Location}.
+  const usesLocation = settings.textBlocks.some((b) => b.text.includes("{Location"));
   const [cities, setCities] = useState<Cities | null>(null);
   // The text in the custom W:H field, or null when a preset is picked.
   const [customRatio, setCustomRatio] = useState<string | null>(null);
@@ -139,12 +131,12 @@ export default function FramePage() {
   }, []);
 
   useEffect(() => {
-    if (!isPostcard || cities) return;
+    if (!usesLocation || cities) return;
     loadCities().then(setCities, (err) => {
       console.error("Error loading the city list:", err);
-      setNotices((n) => [...n, "The city list did not load, so type the Location for each photo."]);
+      setNotices((n) => [...n, "The city list did not load, so {Location} stays empty."]);
     });
-  }, [isPostcard, cities]);
+  }, [usesLocation, cities]);
 
   // One Photo at a time, so only one full-size decode is in memory and the page stays responsive.
   const addPhotos = async (picked: File[]) => {
@@ -163,11 +155,9 @@ export default function FramePage() {
         const added: BatchPhoto = {
           id: String(nextId.current++),
           file,
-          ...(await readExif(file)),
+          data: await readExif(file),
           thumbnailUrl,
           rotation: 0,
-          captionEdits: {},
-          postcardEdits: {},
         };
         setBatch((b) => [...b, added]);
         setSelectedId((id) => id ?? added.id);
@@ -212,14 +202,6 @@ export default function FramePage() {
     if (selectedId) setBatch((b) => rotatePhoto(b, selectedId, by));
   };
 
-  const editSelectedCaption = (change: CaptionEdits) => {
-    if (selectedId) setBatch((b) => editCaption(b, selectedId, change));
-  };
-
-  const editSelectedPostcard = (change: PostcardEdits) => {
-    if (selectedId) setBatch((b) => editPostcard(b, selectedId, change));
-  };
-
   // Preview: render in the worker; only the newest request may update the Preview.
   useEffect(() => {
     const renderer = rendererRef.current;
@@ -250,9 +232,9 @@ export default function FramePage() {
       });
   }, [selected, settings, previewWidth, cities]);
 
-  // A download right after the switch to Postcard waits for the city list, so the Location is not left out.
+  // A download right after a Text Block gets {Location} waits for the city list, so the Location is not left out.
   // A failed load already shows a notice; the download then goes on with the typed Locations only.
-  const citiesForDownload = async () => (isPostcard ? (cities ?? (await loadCities().catch(() => null))) : null);
+  const citiesForDownload = async () => (usesLocation ? (cities ?? (await loadCities().catch(() => null))) : null);
 
   // Download: render again at full download width.
   const downloadJob = (p: BatchPhoto, list: Cities | null): RenderJob => ({
@@ -411,18 +393,13 @@ export default function FramePage() {
               onBlockChange={updateBlock}
               font={font}
               onFontChange={setFont}
-              postcardText={selected && postcardText(selected, cities)}
-              onPostcardEdit={editSelectedPostcard}
             />
           ) : (
             <CaptionSection
               settings={settings}
-              onSettingsChange={updateSettings}
               onBlockChange={updateBlock}
               font={font}
               onFontChange={setFont}
-              selectedPhoto={selected}
-              onCaptionEdit={editSelectedCaption}
             />
           )}
           <Separator />

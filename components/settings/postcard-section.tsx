@@ -1,57 +1,23 @@
-import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { FieldGroup, FieldLegend, FieldSet } from "@/components/ui/field";
 import { SizeSelect } from "@/components/size-select";
 import { FontSelect } from "@/components/settings/font-select";
 import type { Font } from "@/app/fonts";
-import type { PostcardEdits } from "@/lib/batch";
 import type { FrameSettings, TextBlock } from "@/lib/frame-plan";
-import type { PostcardText } from "@/lib/location";
 
+// shortcut: the Text Block list (#40) replaces this section; until then it only sets the Font and the sizes. The text comes from Fields.
 interface PostcardSectionProps {
   settings: FrameSettings;
   onBlockChange: (id: string, change: Partial<TextBlock>) => void;
   font: Font;
   onFontChange: (font: Font) => void;
-  /** The Selected Photo's Location and Shot Date as the Postcard shows them, or null when the Batch is empty. */
-  postcardText: PostcardText | null;
-  onPostcardEdit: (change: PostcardEdits) => void;
 }
 
-export function PostcardSection({
-  settings,
-  onBlockChange,
-  font,
-  onFontChange,
-  postcardText,
-  onPostcardEdit,
-}: PostcardSectionProps) {
+export function PostcardSection({ settings, onBlockChange, font, onFontChange }: PostcardSectionProps) {
   return (
     <FieldSet>
       <FieldLegend>Postcard</FieldLegend>
       <FieldGroup className="gap-4">
         <FontSelect font={font} onFontChange={onFontChange} />
-        {postcardText && (
-          <>
-            <Field>
-              <FieldLabel htmlFor="postcard-location">Location</FieldLabel>
-              <Input
-                id="postcard-location"
-                value={postcardText.location}
-                placeholder="City, Country"
-                onChange={(e) => onPostcardEdit({ location: e.target.value })}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="postcard-shot-date">Shot Date</FieldLabel>
-              <Input
-                id="postcard-shot-date"
-                value={postcardText.shotDate}
-                placeholder="Wednesday, 20 July 2024"
-                onChange={(e) => onPostcardEdit({ shotDate: e.target.value })}
-              />
-            </Field>
-          </>
-        )}
         {settings.textBlocks.map((b) => (
           <SizeSelect
             key={b.id}

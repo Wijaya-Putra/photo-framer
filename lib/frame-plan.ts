@@ -1,20 +1,7 @@
-import type { PostcardText } from "./location";
+import { PHOTO_FIELDS, formatShotDate, type PhotoData } from "./photo-data";
 
 // The Frame Plan: every rule for the Frame and the Text Blocks, as a pure function with no pixels.
 // The canvas renderer only draws what the plan says. See GLOSSARY.md for the terms.
-
-export const CAPTION_TAGS = [
-  "Make",
-  "Model",
-  "FocalLength",
-  "FNumber",
-  "ExposureTime",
-  "ISOSpeedRatings",
-] as const;
-export type CaptionTag = (typeof CAPTION_TAGS)[number];
-
-/** EXIF descriptions (as ExifReader gives them) of the Caption tags the Photo has. */
-export type Exif = Partial<Record<CaptionTag, string>>;
 
 /** The Layout of the whole Batch. */
 export type Layout = "classic" | "postcard";
@@ -35,7 +22,7 @@ export interface TextBlock {
   margin: number;
   /** Where the text sits along its side: start (left or top), center, or end (right or bottom). */
   align: "start" | "center" | "end";
-  /** One line. `**bold**` makes bold runs; {Camera}, {Exposure}, {Location} and {ShotDate} show the data of each Photo. */
+  /** One line. `**bold**` makes bold runs; Fields such as {Model} or {ShotDate:dd} show the data of each Photo. */
   text: string;
   /** The key of a Font in app/fonts.ts. */
   font: string;
@@ -59,7 +46,6 @@ export interface FrameSettings {
   layout: Layout;
   aspectRatio: string; // "W:H", or ORIGINAL for the Aspect Ratio of the Photo itself
   frameColor: string; // "#rrggbb"
-  visibleTags: readonly CaptionTag[];
   frame: FrameSides;
   textBlocks: TextBlock[];
   palette: PaletteItem | null;
@@ -106,8 +92,8 @@ export function layoutPreset(layout: Layout): Pick<FrameSettings, "layout" | "fr
     layout,
     frame: { top: atBase(26), right: atBase(26), bottom: atBase(108), left: atBase(26) },
     textBlocks: [
-      block({ id: "camera", side: "bottom", inset: atBase(47), size: atBase(26), text: "Shot on **{Camera}**" }),
-      block({ id: "exposure", side: "bottom", inset: atBase(22), size: atBase(16), text: "{Exposure}" }),
+      block({ id: "camera", side: "bottom", inset: atBase(47), size: atBase(26), text: "Shot on **{Make} {Model}**" }),
+      block({ id: "exposure", side: "bottom", inset: atBase(22), size: atBase(16), text: "{Focal}  {Aperture}  {Shutter}  {ISO}" }),
     ],
     palette: null,
   };
@@ -116,7 +102,6 @@ export function layoutPreset(layout: Layout): Pick<FrameSettings, "layout" | "fr
 export const DEFAULT_SETTINGS: FrameSettings = {
   aspectRatio: "1:1",
   frameColor: "#ffffff",
-  visibleTags: CAPTION_TAGS,
   ...layoutPreset("classic"),
 };
 
@@ -185,31 +170,19 @@ export const MAX_CANVAS_PIXELS = 4096 * 4096;
 /** Clockwise Rotation in degrees, on top of the EXIF orientation. */
 export type Rotation = 0 | 90 | 180 | 270;
 
-/** The user's Caption text for one Photo. A missing line comes from the EXIF data; an empty string leaves the line out. */
-export interface CaptionEdits {
-  camera?: string; // the camera name after "Shot on"
-  exposure?: string; // the whole Exposure Line
-}
-
 export interface PlanInput {
   photo: { width: number; height: number }; // upright from the EXIF orientation, before the Rotation
   rotation?: Rotation;
-  exif: Exif;
-  captionEdits?: CaptionEdits;
+  /** The data of the Photo that the Fields fill in from (see photo-data.ts). */
+  data: Pick<PhotoData, "fields" | "shotDate">;
   settings: FrameSettings;
   outputWidth: OutputWidth;
-  /** The Location and Shot Date text for a Postcard, as typed or as the EXIF data gives it. */
-  postcardText?: PostcardText;
+  /** The text of {Location}: the place the GPS data gives, or "". */
+  location?: string;
   /** The Palette colours of the cropped Photo, the largest group first (see palette.ts). */
   palette?: readonly string[];
   /** The width of a run of text in px. The worker passes the canvas measure; with none, the plan estimates. */
   measure?: MeasureText;
-}
-
-function formatTag(tag: CaptionTag, value: string): string {
-  if (tag === "ExposureTime") return `${value}s`;
-  if (tag === "ISOSpeedRatings") return `ISO${value}`;
-  return value;
 }
 
 const DARK_TEXT = "#1f2937";
@@ -233,21 +206,6 @@ function autoColor(frameColor: string) {
 }
 
 const isHexColor = (value: string) => /^#[0-9a-f]{6}$/i.test(value);
-
-/** The Camera Line (without "Shot on") and Exposure Line text. Edited text wins over the tag selection. */
-export function captionText(exif: Exif, visible: readonly CaptionTag[], edits: CaptionEdits = {}) {
-  const shown = CAPTION_TAGS.filter((t) => visible.includes(t) && exif[t]);
-  const camera = shown
-    .filter((t) => t === "Make" || t === "Model")
-    .map((t) => exif[t])
-    .join(" ");
-  const exposure = shown
-    .filter((t) => t !== "Make" && t !== "Model")
-    .map((t) => formatTag(t, exif[t]!))
-    .join("  ");
-  // Blank edited text leaves its line out, "Shot on" included.
-  return { camera: edits.camera?.trim() ?? camera, exposure: edits.exposure?.trim() ?? exposure };
-}
 
 /** Custom Aspect Ratios must stay in this range. Past it, the canvas gets too tall to render or the Photo area thins to a line. */
 export const MIN_RATIO = 1 / 10;
@@ -328,18 +286,31 @@ export type MeasureText = (run: TextRun, font: string, size: number) => number;
 // shortcut: with no real measure (tests, the first plan in the worker) the text is about 0.55 of its size per character; the worker passes the canvas measure.
 const estimateText: MeasureText = (run, _font, size) => run.text.length * size * 0.55;
 
+/** The names that a Field can have. */
+export const FIELD_NAMES = [...PHOTO_FIELDS, "ShotDate", "Location"] as const;
+
+/** The value of a Field ("" with no data), or undefined for a name or format that no Field has. */
+function fieldValue(name: string, format: string | undefined, { data, location = "" }: Pick<PlanInput, "data" | "location">) {
+  if (name === "ShotDate") return formatShotDate(data.shotDate, format);
+  if (format !== undefined) return undefined;
+  if (name === "Location") return location;
+  return (PHOTO_FIELDS as readonly string[]).includes(name) ? (data.fields[name as keyof PhotoData["fields"]] ?? "") : undefined;
+}
+
 /** The text of a Text Block with its Fields filled, or null when it has Fields and none has data. */
-function fillFields(text: string, data: Record<string, string>): string | null {
+function fillFields(text: string, input: Pick<PlanInput, "data" | "location">): string | null {
   let fields = 0;
   let filled = 0;
-  const out = text.replace(/\{(\w+)\}/g, (match, name: string) => {
-    if (!(name in data)) return match; // an unknown name shows as typed
+  // A Field with no data goes with the spaces before it.
+  const out = text.replace(/(\s*)\{(\w+)(?::([^{}]*))?\}/g, (match, before: string, name: string, format?: string) => {
+    const value = fieldValue(name, format, input)?.trim();
+    if (value === undefined) return match; // an unknown name shows as typed
     fields++;
-    const value = data[name].trim();
-    if (value) filled++;
-    return value;
+    if (!value) return "";
+    filled++;
+    return before + value;
   });
-  return fields > 0 && filled === 0 ? null : out;
+  return fields > 0 && filled === 0 ? null : out.trim();
 }
 
 /** "a **b** c" as runs: the parts between ** are bold. */
@@ -350,7 +321,7 @@ const parseRuns = (text: string, bold: boolean): TextRun[] =>
     .filter((run) => run.text);
 
 function layout(input: PlanInput, outputWidth: number): Omit<FramePlan, "reduced"> {
-  const { photo, rotation = 0, exif, captionEdits, settings } = input;
+  const { photo, rotation = 0, settings } = input;
   const width = outputWidth;
   const sides = sidesAt(width, settings.frame);
 
@@ -364,13 +335,6 @@ function layout(input: PlanInput, outputWidth: number): Omit<FramePlan, "reduced
 
   // A value the canvas cannot read would leave the Frame black under dark text, so use white.
   const frameColor = isHexColor(settings.frameColor) ? settings.frameColor : DEFAULT_SETTINGS.frameColor;
-  const caption = captionText(exif, settings.visibleTags, captionEdits);
-  const data = {
-    Camera: caption.camera,
-    Exposure: caption.exposure,
-    Location: input.postcardText?.location ?? "",
-    ShotDate: input.postcardText?.shotDate ?? "",
-  };
 
   // The strip of each Frame side. The left and right strips run between the top and bottom strips.
   const strips: Record<Side, Rect> = {
@@ -388,7 +352,7 @@ function layout(input: PlanInput, outputWidth: number): Omit<FramePlan, "reduced
   for (const b of settings.textBlocks) {
     const strip = { ...strips[b.side] };
     if (b.side === "right" && end !== null) strip.height = Math.max(0, end - strip.y);
-    const placed = placeTextBlock(b, strip, { width, measure: input.measure ?? estimateText }, data, frameColor);
+    const placed = placeTextBlock(b, strip, { width, measure: input.measure ?? estimateText }, input, frameColor);
     if (placed) textBlocks.push(placed);
   }
 
@@ -413,10 +377,10 @@ function placeTextBlock(
   b: TextBlock,
   strip: Rect,
   { width, measure }: { width: number; measure: MeasureText },
-  data: Record<string, string>,
+  input: Pick<PlanInput, "data" | "location">,
   frameColor: string,
 ): PlacedTextBlock | null {
-  const text = fillFields(b.text, data);
+  const text = fillFields(b.text, input);
   const runs = text === null ? [] : parseRuns(text, b.weight === "bold");
   if (!runs.some((r) => r.text.trim())) return null;
 

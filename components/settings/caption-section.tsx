@@ -1,138 +1,27 @@
-import { Checkbox } from "@/components/ui/checkbox";
-import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { FieldGroup, FieldLegend, FieldSet } from "@/components/ui/field";
 import { SizeSelect } from "@/components/size-select";
 import { FontSelect } from "@/components/settings/font-select";
 import type { Font } from "@/app/fonts";
-import {
-  CAPTION_TAGS,
-  captionText,
-  type CaptionEdits,
-  type CaptionTag,
-  type Exif,
-  type FrameSettings,
-  type TextBlock,
-} from "@/lib/frame-plan";
+import type { FrameSettings, TextBlock } from "@/lib/frame-plan";
 
-const TAG_LABELS: Record<CaptionTag, string> = {
-  Make: "Make",
-  Model: "Model",
-  FocalLength: "Focal length",
-  FNumber: "Aperture",
-  ExposureTime: "Shutter speed",
-  ISOSpeedRatings: "ISO",
-};
-
+// shortcut: the Text Block list (#40) replaces this section; until then it only sets the Font and the sizes. The text comes from Fields.
 interface CaptionSectionProps {
   settings: FrameSettings;
-  onSettingsChange: (change: Partial<FrameSettings>) => void;
   onBlockChange: (id: string, change: Partial<TextBlock>) => void;
   font: Font;
   onFontChange: (font: Font) => void;
-  /** The Selected Photo, or null when the Batch is empty. */
-  selectedPhoto: { exif: Exif; captionEdits: CaptionEdits } | null;
-  onCaptionEdit: (change: CaptionEdits) => void;
 }
 
-export function CaptionSection({
-  settings,
-  onSettingsChange,
-  onBlockChange,
-  font,
-  onFontChange,
-  selectedPhoto,
-  onCaptionEdit,
-}: CaptionSectionProps) {
-  const exif = selectedPhoto?.exif ?? {};
-  const captionEdits = selectedPhoto?.captionEdits ?? {};
-  const allValidTags = CAPTION_TAGS.filter((tag) => exif[tag]);
-  const isAllTagsVisible = allValidTags.length > 0 && allValidTags.every((tag) => settings.visibleTags.includes(tag));
-  // The fields show the edited text as typed, else the EXIF text the tags give.
-  const exifCaption = captionText(exif, settings.visibleTags);
-
+export function CaptionSection({ settings, onBlockChange, font, onFontChange }: CaptionSectionProps) {
   const sizeOf = (id: string) => settings.textBlocks.find((b) => b.id === id)?.size;
   const camera = sizeOf("camera");
   const exposure = sizeOf("exposure");
-
-  const toggleAllTagsVisibility = () => {
-    // All tags, not only the Selected Photo's: the setting is shared by every Photo in the Batch.
-    onSettingsChange({ visibleTags: isAllTagsVisible ? [] : CAPTION_TAGS });
-  };
-
-  const toggleTagVisibility = (tag: CaptionTag) => {
-    const visible = settings.visibleTags;
-    onSettingsChange({ visibleTags: visible.includes(tag) ? visible.filter((t) => t !== tag) : [...visible, tag] });
-  };
 
   return (
     <FieldSet>
       <FieldLegend>Caption</FieldLegend>
       <FieldGroup className="gap-4">
         <FontSelect font={font} onFontChange={onFontChange} />
-        {allValidTags.length > 0 ? (
-          <div className="grid grid-cols-2 gap-2">
-            <Field orientation="horizontal" className="col-span-2">
-              <Checkbox id="tag-all" checked={isAllTagsVisible} onCheckedChange={toggleAllTagsVisibility} />
-              <FieldLabel htmlFor="tag-all">All</FieldLabel>
-            </Field>
-            {allValidTags.map((tag) => (
-              <Field orientation="horizontal" key={tag}>
-                <Checkbox
-                  id={`tag-${tag}`}
-                  checked={settings.visibleTags.includes(tag)}
-                  onCheckedChange={() => toggleTagVisibility(tag)}
-                />
-                <FieldLabel htmlFor={`tag-${tag}`}>{TAG_LABELS[tag]}</FieldLabel>
-              </Field>
-            ))}
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            {selectedPhoto ? "This photo has no camera data." : "Choose a photo to see its camera data."}
-          </p>
-        )}
-        {selectedPhoto && (
-          <>
-            <Field>
-              <FieldLabel htmlFor="caption-camera">Camera Line</FieldLabel>
-              <InputGroup>
-                {/* "Shot on" is fixed text outside the field, so the user cannot edit or remove it. */}
-                <InputGroupAddon>
-                  <InputGroupText>Shot on</InputGroupText>
-                </InputGroupAddon>
-                <InputGroupInput
-                  id="caption-camera"
-                  value={captionEdits.camera ?? exifCaption.camera}
-                  placeholder="Camera name"
-                  onChange={(e) => onCaptionEdit({ camera: e.target.value })}
-                />
-                {captionEdits.camera !== undefined && (
-                  <InputGroupAddon align="inline-end">
-                    <InputGroupButton onClick={() => onCaptionEdit({ camera: undefined })}>Reset to EXIF</InputGroupButton>
-                  </InputGroupAddon>
-                )}
-              </InputGroup>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="caption-exposure">Exposure Line</FieldLabel>
-              <InputGroup>
-                <InputGroupInput
-                  id="caption-exposure"
-                  value={captionEdits.exposure ?? exifCaption.exposure}
-                  placeholder="Focal length, aperture, shutter speed, ISO"
-                  onChange={(e) => onCaptionEdit({ exposure: e.target.value })}
-                />
-                {captionEdits.exposure !== undefined && (
-                  <InputGroupAddon align="inline-end">
-                    <InputGroupButton onClick={() => onCaptionEdit({ exposure: undefined })}>
-                      Reset to EXIF
-                    </InputGroupButton>
-                  </InputGroupAddon>
-                )}
-              </InputGroup>
-            </Field>
-          </>
-        )}
         {camera !== undefined && (
           <SizeSelect label="Camera Line size" value={camera} onChange={(size) => onBlockChange("camera", { size })} />
         )}

@@ -1,4 +1,4 @@
-// Location and Shot Date for a Postcard, from the EXIF data, on the device (ADR 0002).
+// The Location for the {Location} Field, from the GPS data, on the device (ADR 0002).
 // No GPS data leaves the device: the city list comes from the app's own server, and the lookup runs here.
 
 export interface Gps {
@@ -48,7 +48,7 @@ export const CITIES_URL = "/cities.tsv";
 
 let citiesLoad: Promise<Cities> | null = null;
 
-/** Loads the city list once. Call it only for the Postcard Layout: the list is about 1 MB. */
+/** Loads the city list once. Call it only when a Text Block uses {Location}: the list is about 1 MB. */
 export function loadCities(): Promise<Cities> {
   citiesLoad ??= fetch(CITIES_URL)
     .then((response) => {
@@ -57,7 +57,7 @@ export function loadCities(): Promise<Cities> {
     })
     .then(parseCities)
     .catch((error) => {
-      // Forget a failed load, so the next Postcard tries again.
+      // Forget a failed load, so the next Text Block with {Location} tries again.
       citiesLoad = null;
       throw error;
     });
@@ -101,36 +101,4 @@ export function nearestLocation(cities: Cities, gps: Gps): string {
     // A code that Intl does not know: show the code.
   }
   return `${cities.names[best]}, ${country}`;
-}
-
-const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-
-/** The Shot Date from EXIF DateTimeOriginal ("2024:07:20 14:03:00"), as "Saturday, 20 July 2024", or "". */
-// Camera local time with no time-zone change, so the date is read as UTC and never shifts a day.
-export function formatShotDate(dateTimeOriginal: string | undefined): string {
-  const match = /^(\d{4}):(\d{2}):(\d{2})/.exec(dateTimeOriginal ?? "");
-  if (!match) return "";
-  const [year, month, day] = match.slice(1).map(Number);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  // Rejects month 13, day 0 and the "0000:00:00" that some cameras write.
-  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return "";
-  return `${WEEKDAYS[date.getUTCDay()]}, ${day} ${MONTHS[month - 1]} ${year}`;
-}
-
-/** The Location and Shot Date a Postcard shows. */
-export interface PostcardText {
-  location: string;
-  shotDate: string;
-}
-
-/** The typed text, else the EXIF data. The Location from the GPS data needs the city list; without it, the Location is empty. */
-export function postcardText(
-  photo: { gps: Gps | null; shotDate: string; postcardEdits: { location?: string; shotDate?: string } },
-  cities: Cities | null,
-): PostcardText {
-  return {
-    location: photo.postcardEdits.location ?? (cities && photo.gps ? nearestLocation(cities, photo.gps) : ""),
-    shotDate: photo.postcardEdits.shotDate ?? photo.shotDate,
-  };
 }

@@ -9,8 +9,6 @@ import {
   pxAtBase,
   parseRatio,
   planFrame,
-  type CaptionEdits,
-  type Exif,
   type FramePlan,
   type FrameSettings,
   type OutputWidth,
@@ -19,22 +17,27 @@ import {
   type Rotation,
   type TextBlock,
 } from "./frame-plan";
+import { NO_PHOTO_DATA, photoData, type ExifTags, type PhotoData } from "./photo-data";
 
-// ExifReader descriptions of the README sample Photo.
-const fujiExif: Exif = {
-  Make: "FUJIFILM",
-  Model: "X-M5",
-  FocalLength: "45 mm",
-  FNumber: "f/5.6",
-  ExposureTime: "1/4000",
-  ISOSpeedRatings: "1250",
+// ExifReader tags of the README sample Photo.
+const tag = (description: string) => ({ value: description, description });
+const fujiTags: ExifTags = {
+  Make: tag("FUJIFILM"),
+  Model: tag("X-M5"),
+  LensModel: tag("XF23mmF1.4 R"),
+  FocalLength: tag("45 mm"),
+  FNumber: tag("f/5.6"),
+  ExposureTime: tag("1/4000"),
+  ISOSpeedRatings: tag("1250"),
+  DateTimeOriginal: tag("2024:07:20 14:03:00"),
 };
+const fuji = photoData(fujiTags);
 const landscape = { width: 6000, height: 4000 };
 
-const plan = (exif: Exif, overrides: Partial<FrameSettings> = {}, outputWidth: OutputWidth = 1080) =>
+const plan = (data: PhotoData, overrides: Partial<FrameSettings> = {}, outputWidth: OutputWidth = 1080) =>
   planFrame({
     photo: landscape,
-    exif,
+    data,
     settings: { ...DEFAULT_SETTINGS, ...overrides },
     outputWidth,
   });
@@ -52,76 +55,35 @@ const overlaps = (a: Rect, b: Rect) =>
 
 describe("Text Blocks in Classic", () => {
   it("has a Camera Line and an Exposure Line from the EXIF data", () => {
-    const p = plan(fujiExif);
+    const p = plan(fuji);
     expect(p.textBlocks.map((b) => b.runs)).toEqual([
       [
         { text: "Shot on ", bold: false },
         { text: "FUJIFILM X-M5", bold: true },
       ],
-      [{ text: "45 mm  f/5.6  1/4000s  ISO1250", bold: false }],
+      [{ text: "45mm  f/5.6  1/4000s  ISO1250", bold: false }],
     ]);
   });
 
   it("leaves out the whole Camera Line, with 'Shot on', when the Photo has no camera name", () => {
-    const p = plan({ ...fujiExif, Make: undefined, Model: undefined });
-    expect(texts(p)).toEqual(["45 mm  f/5.6  1/4000s  ISO1250"]);
+    const p = plan(photoData({ ...fujiTags, Make: undefined, Model: undefined }));
+    expect(texts(p)).toEqual(["45mm  f/5.6  1/4000s  ISO1250"]);
   });
 
   it("leaves out the Exposure Line when the Photo has no exposure data", () => {
-    expect(texts(plan({ Make: "FUJIFILM", Model: "X-M5" }))).toEqual(["Shot on FUJIFILM X-M5"]);
-  });
-
-  it("leaves out a line when the user hides all of its tags", () => {
-    expect(texts(plan(fujiExif, { visibleTags: ["FocalLength", "ISOSpeedRatings"] }))).toEqual(["45 mm  ISO1250"]);
+    expect(texts(plan(photoData({ Make: tag("FUJIFILM"), Model: tag("X-M5") })))).toEqual(["Shot on FUJIFILM X-M5"]);
   });
 
   it("still frames a Photo with no EXIF data at all, with no text and the same Frame", () => {
-    const p = plan({});
+    const p = plan(NO_PHOTO_DATA);
     expect(p.textBlocks).toEqual([]);
     // The bottom side does not shrink to the text: the Frame stays as it is with text.
-    expect(p.height).toBe(plan(fujiExif).height);
+    expect(p.height).toBe(plan(fuji).height);
   });
 
   it("draws the Camera Line and the Exposure Line centred on the width", () => {
-    for (const b of plan(fujiExif).textBlocks) {
+    for (const b of plan(fuji).textBlocks) {
       expect(Math.abs(b.box.x + b.box.width / 2 - 540)).toBeLessThanOrEqual(0.5);
-    }
-  });
-});
-
-describe("Text Edits of the Caption text", () => {
-  const edited = (captionEdits: CaptionEdits, exif = fujiExif, overrides: Partial<FrameSettings> = {}) =>
-    texts(
-      planFrame({
-        photo: landscape,
-        exif,
-        captionEdits,
-        settings: { ...DEFAULT_SETTINGS, ...overrides },
-        outputWidth: 1080,
-      }),
-    );
-
-  it("uses the edited text, whatever the tag selection", () => {
-    expect(edited({ camera: "Fuji X-M5", exposure: "45mm f/5.6" }, fujiExif, { visibleTags: [] })).toEqual([
-      "Shot on Fuji X-M5",
-      "45mm f/5.6",
-    ]);
-  });
-
-  it("returns to the EXIF text when the user resets an edited line", () => {
-    expect(edited({ camera: undefined, exposure: undefined })).toEqual([
-      "Shot on FUJIFILM X-M5",
-      "45 mm  f/5.6  1/4000s  ISO1250",
-    ]);
-  });
-
-  it("makes the Camera Line, with 'Shot on', appear when the user types a camera name for a Photo with none", () => {
-    expect(edited({ camera: "Leica M6" }, {})).toEqual(["Shot on Leica M6"]);
-  });
-
-  it("leaves out the whole Camera Line when the user empties the camera name", () => {
-    for (const camera of ["", "   "]) {
-      expect(edited({ camera }), JSON.stringify(camera)).toEqual(["45 mm  f/5.6  1/4000s  ISO1250"]);
     }
   });
 });
@@ -129,7 +91,7 @@ describe("Text Edits of the Caption text", () => {
 describe("Geometry", () => {
   it("matches the old server output at the UI defaults", () => {
     // Old sharp route with padding 26, 1:1: 1080 x (26 + 1028 + 52 + 28 + 28).
-    const p = plan(fujiExif);
+    const p = plan(fuji);
     expect([p.width, p.height]).toEqual([1080, 1162]);
     expect(p.photo).toEqual({ x: 26, y: 26, width: 1028, height: 1028 });
     expect(p.textBlocks.map((b) => [b.origin.y, b.size])).toEqual([
@@ -139,20 +101,20 @@ describe("Geometry", () => {
   });
 
   it("scales every size with the output width", () => {
-    const p = plan(fujiExif, {}, 2160);
+    const p = plan(fuji, {}, 2160);
     expect([p.width, p.height]).toEqual([2160, 2324]);
     expect(p.textBlocks.map((b) => b.size)).toEqual([52, 32]);
   });
 
   it("crops a landscape Photo from the centre", () => {
     // 6000 x 4000 into 1:1 keeps the middle 4000 x 4000.
-    expect(plan(fujiExif).source).toEqual({ x: 1000, y: 0, width: 4000, height: 4000 });
+    expect(plan(fuji).source).toEqual({ x: 1000, y: 0, width: 4000, height: 4000 });
   });
 
   it("crops a portrait Photo from the centre", () => {
     const p = planFrame({
       photo: { width: 3000, height: 4000 },
-      exif: {},
+      data: NO_PHOTO_DATA,
       settings: { ...DEFAULT_SETTINGS, aspectRatio: "3:2" },
       outputWidth: 1080,
     });
@@ -165,13 +127,13 @@ describe("Geometry", () => {
   });
 
   it("keeps some Photo when the Frame is too wide", () => {
-    const p = plan(fujiExif, { frame: { top: 0.6, right: 0.6, bottom: 0.6, left: 0.6 } });
+    const p = plan(fuji, { frame: { top: 0.6, right: 0.6, bottom: 0.6, left: 0.6 } });
     expect(p.photo.width).toBeGreaterThan(0);
     expect(p.photo.height).toBeGreaterThan(0);
   });
 
   it("gives each Frame side its own size", () => {
-    const p = plan({}, { frame: { top: atBase(10), right: atBase(20), bottom: atBase(30), left: atBase(40) } });
+    const p = plan(NO_PHOTO_DATA, { frame: { top: atBase(10), right: atBase(20), bottom: atBase(30), left: atBase(40) } });
     expect(p.photo.x).toBe(40);
     expect(p.photo.y).toBe(10);
     expect(p.photo.width).toBe(1080 - 40 - 20);
@@ -201,7 +163,7 @@ describe("A Text Block never covers the Photo", () => {
     inset: atBase(5),
     margin: atBase(5),
     align: "center",
-    text: "A long line of text that cannot fit anywhere {Camera}",
+    text: "A long line of text that cannot fit anywhere {Model}",
     font: "sans",
     size: atBase(size),
     color: "auto",
@@ -223,7 +185,7 @@ describe("A Text Block never covers the Photo", () => {
           const p = planFrame({
             photo: { width: 3000, height: 2000 },
             rotation,
-            exif: fujiExif,
+            data: fuji,
             settings: { ...settings, aspectRatio },
             outputWidth,
           });
@@ -244,13 +206,13 @@ describe("A Text Block never covers the Photo", () => {
 
   it("holds for a Text Block far from its side or past the end of it", () => {
     const far = { ...bigBlock("far", "bottom", 0, 20), inset: 5, margin: 5 };
-    const p = plan(fujiExif, { frame: sizes, textBlocks: [far, { ...far, id: "past", inset: atBase(5), margin: 5 }] });
+    const p = plan(fuji, { frame: sizes, textBlocks: [far, { ...far, id: "past", inset: atBase(5), margin: 5 }] });
     for (const b of p.textBlocks) expect(overlaps(b.box, p.photo)).toBe(false);
   });
 
   it("keeps the Text Block on the Frame for Photos of different heights in one Batch", () => {
     for (const photo of [{ width: 6000, height: 4000 }, { width: 3000, height: 4000 }]) {
-      const p = planFrame({ photo, exif: fujiExif, settings: { ...DEFAULT_SETTINGS, aspectRatio: "original" }, outputWidth: 1080 });
+      const p = planFrame({ photo, data: fuji, settings: { ...DEFAULT_SETTINGS, aspectRatio: "original" }, outputWidth: 1080 });
       const [camera] = p.textBlocks;
       // The same distance from the bottom of the Framed Photo, so inside the bottom side.
       expect(p.height - (camera.box.y + camera.box.height)).toBe(47);
@@ -262,19 +224,19 @@ describe("A Text Block never covers the Photo", () => {
 describe("Text too big for its Frame side", () => {
   it("shrinks across the side until it fits", () => {
     // A 200 px Camera Line cannot fit in the 108 px bottom side.
-    const p = plan(fujiExif, withBlock("camera", { size: atBase(200) }));
+    const p = plan(fuji, withBlock("camera", { size: atBase(200) }));
     const camera = p.textBlocks[0];
     expect(camera.size).toBeLessThan(200);
     expect(camera.box.y).toBeGreaterThanOrEqual(p.photo.y + p.photo.height);
     expect(camera.box.y + camera.box.height).toBeLessThanOrEqual(p.height);
     // The Frame does not grow for the text.
-    expect(p.height).toBe(plan(fujiExif).height);
+    expect(p.height).toBe(plan(fuji).height);
   });
 
   it("shrinks along the side when the text is longer than the side", () => {
     // 2.5 times the size per character: the Camera Line is longer than the 1080 px side at size 26.
     const measure = (run: { text: string }, _font: string, size: number) => run.text.length * size * 2.5;
-    const p = planFrame({ photo: landscape, exif: fujiExif, captionEdits: { exposure: "f/5.6" }, settings: DEFAULT_SETTINGS, outputWidth: 1080, measure });
+    const p = planFrame({ photo: landscape, data: photoData({ ...fujiTags, FocalLength: undefined, ExposureTime: undefined, ISOSpeedRatings: undefined }), settings: DEFAULT_SETTINGS, outputWidth: 1080, measure });
     const [camera] = p.textBlocks;
     expect(camera.size).toBeLessThan(26);
     expect(camera.length).toBeLessThanOrEqual(1080);
@@ -283,21 +245,21 @@ describe("Text too big for its Frame side", () => {
   });
 
   it("keeps the size when the text fits", () => {
-    expect(plan(fujiExif).textBlocks.map((b) => b.size)).toEqual([26, 16]);
+    expect(plan(fuji).textBlocks.map((b) => b.size)).toEqual([26, 16]);
   });
 });
 
 describe("A Frame side at 0", () => {
   it("hides its Text Blocks, and shows them again when the side grows", () => {
     const frame = (bottom: number) => ({ ...DEFAULT_SETTINGS.frame, bottom });
-    expect(plan(fujiExif, { frame: frame(0) }).textBlocks).toEqual([]);
-    expect(plan(fujiExif, { frame: frame(atBase(108)) }).textBlocks).toHaveLength(2);
+    expect(plan(fuji, { frame: frame(0) }).textBlocks).toEqual([]);
+    expect(plan(fuji, { frame: frame(atBase(108)) }).textBlocks).toHaveLength(2);
     // A side too thin for any text hides its Text Blocks too.
-    expect(plan(fujiExif, { frame: frame(atBase(1)) }).textBlocks).toEqual([]);
+    expect(plan(fuji, { frame: frame(atBase(1)) }).textBlocks).toEqual([]);
   });
 
   it("hides only the Text Blocks of that side", () => {
-    const p = plan(fujiExif, {
+    const p = plan(fuji, {
       frame: { ...DEFAULT_SETTINGS.frame, left: 0 },
       textBlocks: [...DEFAULT_SETTINGS.textBlocks, { ...DEFAULT_SETTINGS.textBlocks[0], id: "left", side: "left" }],
     });
@@ -307,14 +269,14 @@ describe("A Frame side at 0", () => {
 
 describe("Fonts", () => {
   it("draws each Text Block in its own Font, so two Fonts can show on one Framed Photo", () => {
-    const p = plan(fujiExif, withBlock("exposure", { font: "mono" }));
+    const p = plan(fuji, withBlock("exposure", { font: "mono" }));
     expect(p.textBlocks.map((b) => b.font)).toEqual(["sans", "mono"]);
   });
 });
 
 describe("Text Block rotation", () => {
   const side = (rotation: Rotation) =>
-    plan(fujiExif, {
+    plan(fuji, {
       frame: { top: atBase(26), right: atBase(150), bottom: atBase(26), left: atBase(26) },
       textBlocks: [
         { ...DEFAULT_SETTINGS.textBlocks[0], id: "turned", text: "Hi", side: "right", rotation, align: "start", margin: 0, inset: atBase(20) },
@@ -355,7 +317,7 @@ describe("Rotation", () => {
   const rotated = (rotation: Rotation, aspectRatio = "3:2") =>
     planFrame({
       photo: landscape,
-      exif: {},
+      data: NO_PHOTO_DATA,
       settings: { ...DEFAULT_SETTINGS, aspectRatio },
       outputWidth: 1080,
       rotation,
@@ -389,7 +351,7 @@ describe("Rotation", () => {
 
 describe("Aspect Ratio", () => {
   const area = (aspectRatio: string, photo = landscape, rotation: Rotation = 0) =>
-    planFrame({ photo, rotation, exif: {}, settings: { ...DEFAULT_SETTINGS, aspectRatio }, outputWidth: 1080 });
+    planFrame({ photo, rotation, data: NO_PHOTO_DATA, settings: { ...DEFAULT_SETTINGS, aspectRatio }, outputWidth: 1080 });
 
   it("gives each preset the right Photo area", () => {
     // The Photo area is 1028 px wide at the defaults; heights are 1028 * H / W, rounded.
@@ -449,7 +411,7 @@ describe("parseRatio", () => {
 
 describe("Download Width", () => {
   const sized = (outputWidth: OutputWidth, aspectRatio = "1:1", photo = landscape, rotation: Rotation = 0) =>
-    planFrame({ photo, rotation, exif: fujiExif, settings: { ...DEFAULT_SETTINGS, aspectRatio }, outputWidth });
+    planFrame({ photo, rotation, data: fuji, settings: { ...DEFAULT_SETTINGS, aspectRatio }, outputWidth });
 
   it("gives each width the right size, with the same look", () => {
     // 1080 x 1162 at the defaults; other widths keep that shape, as every size is a fraction of the width.
@@ -475,7 +437,7 @@ describe("Download Width", () => {
 
   it("makes Full as wide as the cropped Photo with different left and right sides", () => {
     const settings = { ...DEFAULT_SETTINGS, frame: { top: 0.02, right: 0.3, bottom: 0.05, left: 0.07 } };
-    const p = planFrame({ photo: { width: 3000, height: 2000 }, exif: {}, settings, outputWidth: FULL });
+    const p = planFrame({ photo: { width: 3000, height: 2000 }, data: NO_PHOTO_DATA, settings, outputWidth: FULL });
     expect(p.photo.width).toBe(2000);
   });
 
@@ -494,12 +456,12 @@ describe("Download Width", () => {
 describe("Frame colour", () => {
   const DARK = "#1f2937";
   const LIGHT = "#f4f4f5";
-  const framed = (frameColor: string) => plan(fujiExif, { frameColor });
+  const framed = (frameColor: string) => plan(fuji, { frameColor });
   const textColors = (frameColor: string) => framed(frameColor).textBlocks.map((b) => b.color);
 
   it("uses the chosen Frame colour", () => {
     expect(framed("#123456").frameColor).toBe("#123456");
-    expect(plan(fujiExif).frameColor).toBe("#ffffff");
+    expect(plan(fuji).frameColor).toBe("#ffffff");
     // A value that is not #rrggbb falls back to the white Frame.
     expect(framed("red").frameColor).toBe("#ffffff");
     expect(textColors("red")).toEqual([DARK, DARK]);
@@ -520,20 +482,20 @@ describe("Frame colour", () => {
   });
 
   it("uses a fixed colour of a Text Block whatever the Frame colour", () => {
-    const p = plan(fujiExif, { frameColor: "#000000", ...withBlock("camera", { color: "#ff0000" }) });
+    const p = plan(fuji, { frameColor: "#000000", ...withBlock("camera", { color: "#ff0000" }) });
     expect(p.textBlocks.map((b) => b.color)).toEqual(["#ff0000", LIGHT]);
   });
 });
 
 describe("Postcard", () => {
   const postcard = (
-    postcardText = { location: "Tokyo, Japan", shotDate: "Saturday, 20 July 2024" },
-    { colors = ["#ff0000", "#00ff00", "#0000ff"], outputWidth = 1080 as OutputWidth, photo = landscape } = {},
+    location = "Tokyo, Japan",
+    { colors = ["#ff0000", "#00ff00", "#0000ff"], outputWidth = 1080 as OutputWidth, photo = landscape, data = fuji } = {},
   ) =>
     planFrame({
       photo,
-      exif: fujiExif,
-      postcardText,
+      data,
+      location,
       palette: colors,
       settings: { ...DEFAULT_SETTINGS, ...layoutPreset("postcard") },
       outputWidth,
@@ -587,27 +549,27 @@ describe("Postcard", () => {
   });
 
   it("leaves out an empty line", () => {
-    const p = postcard({ location: " ", shotDate: "20 July" });
-    expect(texts(p)).toEqual(["20 July"]);
+    const p = postcard(" ");
+    expect(texts(p)).toEqual(["Saturday, 20 July 2024"]);
   });
 
   it("shows only the Photo and the Palette with no Location and no Shot Date", () => {
-    const p = postcard({ location: "", shotDate: "" });
+    const p = postcard("", { data: NO_PHOTO_DATA });
     expect(p.textBlocks).toEqual([]);
     expect(p.swatches).toHaveLength(3);
   });
 
   it("has no Camera Line, and Classic has no Palette", () => {
     expect(texts(postcard())).toEqual(["Tokyo, Japan", "Saturday, 20 July 2024"]);
-    expect(plan(fujiExif).swatches).toEqual([]);
+    expect(plan(fuji).swatches).toEqual([]);
   });
 
   it("gives dark text on a white Frame and light text on a black Frame", () => {
     const colors = (frameColor: string) =>
       planFrame({
         photo: landscape,
-        exif: {},
-        postcardText: { location: "Tokyo, Japan", shotDate: "20 July" },
+        data: fuji,
+        location: "Tokyo, Japan",
         settings: { ...DEFAULT_SETTINGS, ...layoutPreset("postcard"), frameColor },
         outputWidth: 1080,
       }).textBlocks.map((b) => b.color);
@@ -640,5 +602,83 @@ describe("text size dropdown items", () => {
     expect(DEFAULT_SETTINGS.textBlocks.map((b) => pxAtBase(b.size))).toEqual([26, 16]);
     expect(TEXT_SIZES).toContain(26);
     expect(TEXT_SIZES).toContain(16);
+  });
+});
+
+describe("Fields", () => {
+  /** The text of the one Text Block in a Classic arrangement with the given text, or null when it does not show. */
+  const field = (text: string, data = fuji, location?: string) => {
+    const p = planFrame({
+      photo: landscape,
+      data,
+      location,
+      settings: { ...DEFAULT_SETTINGS, textBlocks: [{ ...DEFAULT_SETTINGS.textBlocks[0], text }] },
+      outputWidth: 1080,
+    });
+    return p.textBlocks.length ? texts(p)[0] : null;
+  };
+  const pro = photoData({
+    Make: tag("FUJIFILM"),
+    Model: tag("X-Pro3"),
+    LensModel: tag("XF23mmF1.4 R"),
+    FocalLength: tag("23 mm"),
+    FNumber: tag("f/2.8"),
+    ExposureTime: tag("1/3800"),
+    ISOSpeedRatings: tag("640"),
+    DateTimeOriginal: tag("2024:07:20 14:03:00"),
+  });
+
+  it("fills in each Field with the formatted value", () => {
+    expect(field("{Make}", pro)).toBe("FUJIFILM");
+    expect(field("{Model}", pro)).toBe("X-Pro3");
+    expect(field("{Lens}", pro)).toBe("XF23mmF1.4 R");
+    expect(field("{Focal}", pro)).toBe("23mm");
+    expect(field("{Aperture}", pro)).toBe("f/2.8");
+    expect(field("{Shutter}", pro)).toBe("1/3800s");
+    expect(field("{ISO}", pro)).toBe("ISO640");
+    expect(field("{ShotDate}", pro)).toBe("Saturday, 20 July 2024");
+    expect(field("{Location}", pro, "Tokyo, Japan")).toBe("Tokyo, Japan");
+  });
+
+  it("gives the Shot Date in the format after the colon", () => {
+    expect(field("{ShotDate:MMMM yyyy}")).toBe("July 2024");
+    expect(field("{ShotDate:yyyy年M月}")).toBe("2024年7月");
+    expect(field("{ShotDate:yyyy.MM.dd}")).toBe("2024.07.20");
+    expect(field("{ShotDate:dd}")).toBe("20");
+    expect(field("#{ShotDate:dd}")).toBe("#20");
+  });
+
+  it("fills in the Fields among other text", () => {
+    expect(field("Shot on {Make} {Model} at {Aperture}", pro)).toBe("Shot on FUJIFILM X-Pro3 at f/2.8");
+  });
+
+  it("leaves out a Field with no data, and the spaces next to it", () => {
+    const noShutter = photoData({ ...fujiTags, ExposureTime: undefined });
+    expect(field("{Focal}  {Aperture}  {Shutter}  {ISO}", noShutter)).toBe("45mm  f/5.6  ISO1250");
+    expect(field("{Shutter}  {Focal}  {Aperture}", noShutter)).toBe("45mm  f/5.6");
+    expect(field("{Focal}  {Aperture}  {Shutter}", noShutter)).toBe("45mm  f/5.6");
+  });
+
+  it("leaves out a Text Block with no data in any of its Fields", () => {
+    expect(field("{Focal}  {Aperture}", NO_PHOTO_DATA)).toBeNull();
+    expect(field("Shot on {Model}", NO_PHOTO_DATA)).toBeNull();
+    expect(field("{Location}", fuji)).toBeNull();
+    expect(field("{ShotDate}", NO_PHOTO_DATA)).toBeNull();
+  });
+
+  it("shows the Text Block when one of its Fields has data", () => {
+    expect(field("{Model} {Lens}", photoData({ Model: tag("X-M5") }))).toBe("X-M5");
+  });
+
+  it("shows an unknown Field name as typed, so the user sees the mistake", () => {
+    expect(field("{Modle}")).toBe("{Modle}");
+    expect(field("{Model:x}")).toBe("{Model:x}");
+    expect(field("{Modle} {Model}")).toBe("{Modle} X-M5");
+    // A Text Block with only unknown names still shows, as typed.
+    expect(field("{Modle}", NO_PHOTO_DATA)).toBe("{Modle}");
+  });
+
+  it("plans Classic from Fields", () => {
+    expect(texts(plan(fuji))).toEqual(["Shot on FUJIFILM X-M5", "45mm  f/5.6  1/4000s  ISO1250"]);
   });
 });
