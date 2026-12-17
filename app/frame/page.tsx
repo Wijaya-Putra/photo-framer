@@ -39,10 +39,14 @@ import type { PhotoData } from "@/lib/photo-data";
 import { cn } from "@/lib/utils";
 import {
   MAX_BATCH_SIZE,
+  blocksWithEdits,
+  dropTextEdits,
   fitToBatch,
   isHeic,
+  resetTextEdit,
   rotatePhoto,
   selectionAfterRemove,
+  setTextEdit,
 } from "@/lib/batch";
 
 /** A Photo in the Batch. Only the file reference and a small thumbnail stay in memory. */
@@ -52,13 +56,16 @@ interface BatchPhoto {
   data: PhotoData;
   thumbnailUrl: string;
   rotation: Rotation;
+  /** Text Edits by Text Block id (see GLOSSARY.md). */
+  textEdits: Record<string, string>;
 }
 const MAX_PREVIEW_WIDTH = 2160;
 const DEFAULT_DOWNLOAD_WIDTH = "1080";
 const REDUCED_NOTICE = "A bigger Framed Photo is past the canvas limit of this browser.";
 
 /** The per-Photo part of a render job. */
-const photoJob = (p: BatchPhoto, cities: Cities | null) => ({
+const photoJob = (p: BatchPhoto, cities: Cities | null, settings: FrameSettings) => ({
+  settings: { ...settings, textBlocks: blocksWithEdits(settings.textBlocks, p.textEdits) },
   file: p.file,
   data: p.data,
   rotation: p.rotation,
@@ -96,7 +103,7 @@ export default function FramePage() {
   // Picking a Layout replaces the Frame sides, the Text Blocks and the Palette; the Aspect Ratio and the colour stay.
   const changeLayout = (layout: Layout) => setSettings((s) => ({ ...s, ...layoutPreset(layout) }));
   // The city list for the Location (ADR 0002): it loads when a Text Block uses {Location}.
-  const usesLocation = settings.textBlocks.some((b) => b.text.includes("{Location"));
+  const usesLocation = [...settings.textBlocks.map((b) => b.text), ...batch.flatMap((p) => Object.values(p.textEdits))].some((t) => t.includes("{Location"));
   const [cities, setCities] = useState<Cities | null>(null);
   // The text in the custom W:H field, or null when a preset is picked.
   const [customRatio, setCustomRatio] = useState<string | null>(null);
@@ -156,6 +163,7 @@ export default function FramePage() {
           data: await readExif(file),
           thumbnailUrl,
           rotation: 0,
+          textEdits: {},
         };
         setBatch((b) => [...b, added]);
         setSelectedId((id) => id ?? added.id);
@@ -209,7 +217,7 @@ export default function FramePage() {
     setIsUpdatingPreview(true);
 
     renderer
-      .render({ ...photoJob(selected, cities), settings, outputWidth: previewWidth, fontFaces: fontFacesOf(settings.textBlocks) })
+      .render({ ...photoJob(selected, cities, settings), outputWidth: previewWidth, fontFaces: fontFacesOf(settings.textBlocks) })
       .then(({ blob, plan }) => {
         if (request !== latestRequest.current) return;
         setPreviewPlan(plan);
@@ -237,8 +245,7 @@ export default function FramePage() {
 
   // Download: render again at full download width.
   const downloadJob = (p: BatchPhoto, list: Cities | null): RenderJob => ({
-    ...photoJob(p, list),
-    settings,
+    ...photoJob(p, list, settings),
     outputWidth: downloadWidth === FULL ? FULL : Number(downloadWidth),
     fontFaces: fontFacesOf(settings.textBlocks),
   });
@@ -392,7 +399,13 @@ export default function FramePage() {
             blocks={settings.textBlocks}
             onBlockChange={updateBlock}
             onAdd={() => setSettings((s) => ({ ...s, textBlocks: addTextBlock(s.textBlocks) }))}
-            onDelete={(id) => setSettings((s) => ({ ...s, textBlocks: s.textBlocks.filter((b) => b.id !== id) }))}
+            onDelete={(id) => {
+              setSettings((s) => ({ ...s, textBlocks: s.textBlocks.filter((b) => b.id !== id) }));
+              setBatch((b) => dropTextEdits(b, id));
+            }}
+            edits={selected?.textEdits ?? null}
+            onEdit={(blockId, text) => selectedId && setBatch((b) => setTextEdit(b, selectedId, blockId, text))}
+            onResetEdit={(blockId) => selectedId && setBatch((b) => resetTextEdit(b, selectedId, blockId))}
           />
           <Separator />
           <FrameSection settings={settings} onSettingsChange={updateSettings} />
