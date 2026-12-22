@@ -10,7 +10,8 @@ export async function readExif(photo: File): Promise<PhotoData> {
   try {
     // EXIF sits in the first 64 KB of a JPEG; reading only the head keeps big Photos off the main thread.
     // shortcut: other formats can store EXIF later in the file; read the whole file when such formats show no Fields.
-    return photoData(ExifReader.load(await photo.slice(0, 128 * 1024).arrayBuffer()));
+    const head = await photo.slice(0, 128 * 1024).arrayBuffer();
+    return photoData(ExifReader.load(head), new Uint8Array(head));
   } catch (error) {
     // A Photo with no EXIF data still gets a Frame.
     console.info("No EXIF data found:", error);

@@ -45,7 +45,7 @@ A name in braces in a Text Block, such as {Model} or {Location}, that shows the 
 _Avoid_: Placeholder, variable, tag (in the text)
 
 **Shutter Count**:
-The number of photos the camera took up to and including this Photo, from the maker's own data in the EXIF. Some cameras do not record it.
+The number of photos the camera took up to and including this Photo, from the maker's own data in the EXIF. Some cameras do not record it. The Sony A6700, A7C II, A7CR and FX2 count only the photos taken with the mechanical shutter, so their number can be lower.
 _Avoid_: File number, image number, actuations
 
 **Text Edit**:
