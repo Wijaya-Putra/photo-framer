@@ -12,6 +12,10 @@ _Avoid_: Picture, image file, upload
 A starting arrangement of the Frame sides and the Text Blocks: Classic (the default), Postcard, Instant, Gallery or Spine. The user can change the arrangement after picking a Layout. Picking another Layout replaces the whole arrangement. One Layout applies to the whole Batch.
 _Avoid_: Mode, style, template
 
+**Arrangement**:
+The Layout, the Frame sides, the Frame colour, the Text Blocks and the Palette together. The browser saves the last Arrangement and restores it on the next visit; "Reset settings" clears it. It holds no Photo data and no Text Edits.
+_Avoid_: Preset, project, saved settings
+
 **Classic**:
 The Layout with a "Shot on" line and an exposure line centred under the Photo.
 _Avoid_: Polaroid, default mode

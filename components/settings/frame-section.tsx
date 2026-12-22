@@ -3,7 +3,7 @@ import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/componen
 import { Input } from "@/components/ui/input";
 import { SizeSlider } from "@/components/size-slider";
 import { SIDES } from "@/components/settings/sides";
-import type { FrameSettings } from "@/lib/frame-plan";
+import { MAX_FRAME_SIDE, type FrameSettings } from "@/lib/frame-plan";
 
 const FRAME_PRESETS = [
   { value: "#ffffff", label: "White" },
@@ -52,7 +52,7 @@ export function FrameSection({ settings, onSettingsChange }: FrameSectionProps) 
             key={side}
             label={`${label} of the Frame`}
             value={settings.frame[side]}
-            max={0.4}
+            max={MAX_FRAME_SIDE}
             onChange={(size) => onSettingsChange({ frame: { ...settings.frame, [side]: size } })}
           />
         ))}

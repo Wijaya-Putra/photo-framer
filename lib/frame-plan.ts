@@ -12,6 +12,9 @@ export type Side = "top" | "right" | "bottom" | "left";
 /** The size of each Frame side, as a fraction of the output width. */
 export type FrameSides = Record<Side, number>;
 
+/** The largest size of a Frame side that the user can set. */
+export const MAX_FRAME_SIDE = 0.4;
+
 /** One piece of text on one Frame side. Sizes and distances are fractions of the output width. */
 export interface TextBlock {
   id: string;
