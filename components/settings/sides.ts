@@ -1,9 +1,6 @@
-import type { Side } from "@/lib/frame-plan";
+import { FRAME_SIDES, type Side } from "@/lib/frame-plan";
+
+const LABELS: Record<Side, string> = { top: "Top", right: "Right", bottom: "Bottom", left: "Left" };
 
 /** The four Frame sides, for the settings lists. */
-export const SIDES: { value: Side; label: string }[] = [
-  { value: "top", label: "Top" },
-  { value: "right", label: "Right" },
-  { value: "bottom", label: "Bottom" },
-  { value: "left", label: "Left" },
-];
+export const SIDES = FRAME_SIDES.map((value) => ({ value, label: LABELS[value] }));

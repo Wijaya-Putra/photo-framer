@@ -1,13 +1,7 @@
 import { Button } from "@/components/ui/button";
-import type { Layout } from "@/lib/frame-plan";
+import { LAYOUTS, type Layout } from "@/lib/frame-plan";
 
-const LAYOUTS: { value: Layout; label: string }[] = [
-  { value: "classic", label: "Classic" },
-  { value: "postcard", label: "Postcard" },
-  { value: "instant", label: "Instant" },
-  { value: "gallery", label: "Gallery" },
-  { value: "spine", label: "Spine" },
-];
+const LABELS: Record<Layout, string> = { classic: "Classic", postcard: "Postcard", instant: "Instant", gallery: "Gallery", spine: "Spine" };
 
 interface LayoutSwitchProps {
   layout: Layout;
@@ -18,15 +12,15 @@ interface LayoutSwitchProps {
 export function LayoutSwitch({ layout, onLayoutChange }: LayoutSwitchProps) {
   return (
     <div role="group" aria-label="Layout" className="grid grid-cols-2 gap-2">
-      {LAYOUTS.map((l) => (
+      {LAYOUTS.map((value) => (
         <Button
-          key={l.value}
-          variant={layout === l.value ? "secondary" : "outline"}
-          aria-pressed={layout === l.value}
+          key={value}
+          variant={layout === value ? "secondary" : "outline"}
+          aria-pressed={layout === value}
           className="flex-1"
-          onClick={() => onLayoutChange(l.value)}
+          onClick={() => onLayoutChange(value)}
         >
-          {l.label}
+          {LABELS[value]}
         </Button>
       ))}
     </div>

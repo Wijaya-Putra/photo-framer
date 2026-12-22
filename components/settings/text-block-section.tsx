@@ -12,7 +12,7 @@ import { FontSelect } from "@/components/settings/font-select";
 import { SIDES } from "@/components/settings/sides";
 import { SizeSelect } from "@/components/size-select";
 import type { Font } from "@/app/fonts";
-import { FIELD_NAMES, type TextBlock } from "@/lib/frame-plan";
+import { FIELD_NAMES, ROTATIONS, type TextBlock } from "@/lib/frame-plan";
 import { insertAtCursor } from "@/lib/text-blocks";
 
 /** The common Shot Date formats, so the user never types a format code. */
@@ -29,7 +29,7 @@ const ALIGNS = [
   { value: "center", label: "Centre" },
   { value: "end", label: "End" },
 ];
-const ROTATIONS = [0, 90, 180, 270].map((r) => ({ value: String(r), label: `${r}°` }));
+const ROTATION_ITEMS = ROTATIONS.map((r) => ({ value: String(r), label: `${r}°` }));
 
 interface OptionSelectProps {
   label: string;
@@ -169,7 +169,7 @@ export function TextBlockSection({ blocks, onBlockChange, onAdd, onDelete, edits
                 <SizeSelect label="Size" value={b.size} onChange={(size) => onBlockChange(b.id, { size })} />
                 <OptionSelect
                   label="Rotation"
-                  items={ROTATIONS}
+                  items={ROTATION_ITEMS}
                   value={String(b.rotation)}
                   onChange={(r) => onBlockChange(b.id, { rotation: Number(r) as TextBlock["rotation"] })}
                 />

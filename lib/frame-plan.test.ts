@@ -24,7 +24,10 @@ import {
   type TextBlock,
 } from "./frame-plan";
 import { blocksWithEdits } from "./batch";
-import { NO_PHOTO_DATA, photoData, type ExifTags, type PhotoData } from "./photo-data";
+import { NO_PHOTO_DATA, photoData as photoDataOf, type ExifTags, type PhotoData } from "./photo-data";
+
+// Only the Shutter Count reads the file, see shutter-count.test.ts.
+const photoData = (tags: ExifTags) => photoDataOf(tags, new Uint8Array());
 
 // ExifReader tags of the README sample Photo.
 const tag = (description: string) => ({ value: description, description });

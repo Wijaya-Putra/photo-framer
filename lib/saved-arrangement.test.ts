@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS, addPalette, addTextBlock, layoutPreset, type Layout } from "./frame-plan";
-import { clearArrangement, loadArrangement, saveArrangement } from "./saved-arrangement";
+import { DEFAULT_SETTINGS, LAYOUTS, addPalette, addTextBlock, layoutPreset } from "./frame-plan";
+import { arrangementSaver, clearArrangement, loadArrangement, saveArrangement } from "./saved-arrangement";
 
 const FONTS = ["sans", "script"];
 
@@ -15,7 +15,7 @@ function memoryStorage() {
   return { open: () => storage, text: () => [...items.values()].join(), replace: (value: string) => items.forEach((_, key) => items.set(key, value)) };
 }
 
-describe("a saved arrangement", () => {
+describe("a saved Arrangement", () => {
   it("comes back with the Layout, the Frame sides, the Frame colour, the Text Blocks and the Palette", () => {
     const { open } = memoryStorage();
     const postcard = layoutPreset("postcard");
@@ -30,13 +30,13 @@ describe("a saved arrangement", () => {
     expect(loadArrangement(open, FONTS)).toEqual(arrangement);
   });
 
-  it.each<Layout>(["classic", "postcard", "instant", "gallery", "spine"])("comes back for the %s Layout as picked", (layout) => {
+  it.each(LAYOUTS)("comes back for the %s Layout as picked", (layout) => {
     const { open } = memoryStorage();
     saveArrangement(open, { ...DEFAULT_SETTINGS, ...layoutPreset(layout) });
     expect(loadArrangement(open, FONTS)).toEqual({ frameColor: "#ffffff", ...layoutPreset(layout) });
   });
 
-  it("leaves out every setting that is not part of the arrangement", () => {
+  it("leaves out every setting that is not part of the Arrangement", () => {
     const { open, text } = memoryStorage();
     const settings = { ...DEFAULT_SETTINGS, aspectRatio: "17:3", textEdits: { camera: "my edit" } };
     saveArrangement(open, settings);
@@ -98,6 +98,38 @@ describe("a saved arrangement", () => {
     saveArrangement(open, DEFAULT_SETTINGS);
     replace(value);
     expect(loadArrangement(open, FONTS)).toBeNull();
+  });
+});
+
+describe("the Arrangement saver", () => {
+  it("does not save the untouched defaults, also when it runs twice", () => {
+    const { open, text } = memoryStorage();
+    const saver = arrangementSaver(open, DEFAULT_SETTINGS);
+    saver.save(DEFAULT_SETTINGS);
+    saver.save(DEFAULT_SETTINGS);
+    expect(text()).toBe("");
+  });
+
+  it("does not save the Arrangement again after a reset when only the Aspect Ratio changes", () => {
+    const { open } = memoryStorage();
+    const saver = arrangementSaver(open, DEFAULT_SETTINGS);
+    saver.save({ ...DEFAULT_SETTINGS, frameColor: "#000000" });
+    const reset = { ...DEFAULT_SETTINGS, ...layoutPreset("classic") };
+    saver.reset(reset);
+    saver.save(reset);
+    const cropped = { ...reset, aspectRatio: "4:5" };
+    saver.save(cropped);
+    expect(loadArrangement(open, FONTS)).toBeNull();
+    saver.save({ ...cropped, frameColor: "#000000" });
+    expect(loadArrangement(open, FONTS)?.frameColor).toBe("#000000");
+  });
+
+  it("saves a change back to the default, so the older change does not return", () => {
+    const { open } = memoryStorage();
+    const saver = arrangementSaver(open, DEFAULT_SETTINGS);
+    saver.save({ ...DEFAULT_SETTINGS, frameColor: "#000000" });
+    saver.save({ ...DEFAULT_SETTINGS });
+    expect(loadArrangement(open, FONTS)?.frameColor).toBe("#ffffff");
   });
 });
 

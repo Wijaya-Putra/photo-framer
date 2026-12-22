@@ -39,7 +39,7 @@ The Postcard Location uses a city list, `public/cities.tsv`, built from [GeoName
 
 The preview is the same image as the download, rendered at the size of your screen. The page follows your system's dark mode setting; the **Dark mode** switch overrides it. A photo with no EXIF data still gets a frame; any caption line with no data is left out.
 
-The browser saves your last arrangement (Layout, Frame, Text Blocks and Palette) and restores it on the next visit. **Reset settings** clears it. Photos, EXIF data and per-photo text are not saved.
+The browser saves your last Arrangement (Layout, Frame, Text Blocks and Palette) and restores it on the next visit. **Reset settings** clears it. Photos, EXIF data and per-photo text are not saved.
 
 ## How it works
 
@@ -71,7 +71,8 @@ components/size-slider.tsx     Slider for a size, shown in percent
 components/theme-switch.tsx    Dark mode switch
 components/ui/                 shadcn/ui components (generated, do not edit by hand)
 lib/frame-plan.ts              planFrame(): frame and caption rules (pure, tested)
-lib/saved-arrangement.ts       Saves and restores the last arrangement in the browser (tested)
+lib/saved-arrangement.ts       Saves and restores the last Arrangement in the browser (tested)
+lib/shutter-count.ts           Reads the Shutter Count from the maker's own data (pure, tested)
 lib/download-name.ts           framedFileName(): download file names (pure, tested)
 lib/render-worker.ts           Web Worker that decodes and draws a Frame Plan
 lib/renderer.ts                Main-thread client for the worker
