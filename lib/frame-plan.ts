@@ -3,14 +3,24 @@ import { PHOTO_FIELDS, formatShotDate, type PhotoData } from "./photo-data";
 // The Frame Plan: every rule for the Frame and the Text Blocks, as a pure function with no pixels.
 // The canvas renderer only draws what the plan says. See GLOSSARY.md for the terms.
 
+// The values of each setting with a fixed list. The types come from these lists, so a check against a list never misses a value.
+export const LAYOUTS = ["classic", "postcard", "instant", "gallery", "spine"] as const;
+export const FRAME_SIDES = ["top", "right", "bottom", "left"] as const;
+export const ALIGNS = ["start", "center", "end"] as const;
+export const WEIGHTS = ["regular", "bold"] as const;
+export const ROTATIONS = [0, 90, 180, 270] as const;
+
 /** The Layout of the whole Batch. */
-export type Layout = "classic" | "postcard" | "instant" | "gallery" | "spine";
+export type Layout = (typeof LAYOUTS)[number];
 
 /** One side of the Frame. */
-export type Side = "top" | "right" | "bottom" | "left";
+export type Side = (typeof FRAME_SIDES)[number];
 
 /** The size of each Frame side, as a fraction of the output width. */
 export type FrameSides = Record<Side, number>;
+
+/** The largest size of a Frame side that the user can set. */
+export const MAX_FRAME_SIDE = 0.4;
 
 /** One piece of text on one Frame side. Sizes and distances are fractions of the output width. */
 export interface TextBlock {
@@ -23,7 +33,7 @@ export interface TextBlock {
   /** Where the user dropped the text along its side: from the start of the side (left, or top), a fraction of the output width. Wins over `align`. */
   along?: number;
   /** Where the text sits along its side: start (left or top), center, or end (right or bottom). */
-  align: "start" | "center" | "end";
+  align: (typeof ALIGNS)[number];
   /** One line. `**bold**` makes bold runs; Fields such as {Model} or {ShotDate:dd} show the data of each Photo. */
   text: string;
   /** The key of a Font in app/fonts.ts. */
@@ -31,7 +41,7 @@ export interface TextBlock {
   size: number;
   /** "auto" is dark or light text, whichever reads better on the Frame colour; else "#rrggbb". */
   color: string;
-  weight: "regular" | "bold";
+  weight: (typeof WEIGHTS)[number];
   /** Clockwise turn of the text: 90° reads top to bottom, 270° bottom to top. */
   rotation: Rotation;
 }
@@ -250,7 +260,7 @@ export type OutputWidth = number | typeof FULL;
 export const MAX_CANVAS_PIXELS = 4096 * 4096;
 
 /** Clockwise Rotation in degrees, on top of the EXIF orientation. */
-export type Rotation = 0 | 90 | 180 | 270;
+export type Rotation = (typeof ROTATIONS)[number];
 
 export interface PlanInput {
   photo: { width: number; height: number }; // upright from the EXIF orientation, before the Rotation
@@ -287,7 +297,8 @@ function autoColor(frameColor: string) {
   return contrast(frame, luminance(LIGHT_TEXT)) > contrast(frame, luminance(DARK_TEXT)) ? LIGHT_TEXT : DARK_TEXT;
 }
 
-const isHexColor = (value: string) => /^#[0-9a-f]{6}$/i.test(value);
+/** True for "#rrggbb". */
+export const isHexColor = (value: unknown) => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
 
 /** Custom Aspect Ratios must stay in this range. Past it, the canvas gets too tall to render or the Photo area thins to a line. */
 export const MIN_RATIO = 1 / 10;

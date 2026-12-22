@@ -12,6 +12,10 @@ _Avoid_: Picture, image file, upload
 A starting arrangement of the Frame sides and the Text Blocks: Classic (the default), Postcard, Instant, Gallery or Spine. The user can change the arrangement after picking a Layout. Picking another Layout replaces the whole arrangement. One Layout applies to the whole Batch.
 _Avoid_: Mode, style, template
 
+**Arrangement**:
+The Layout, the Frame sides, the Frame colour, the Text Blocks and the Palette together. The browser saves the last Arrangement and restores it on the next visit; "Reset settings" clears it. It holds no Photo data and no Text Edits.
+_Avoid_: Preset, project, saved settings
+
 **Classic**:
 The Layout with a "Shot on" line and an exposure line centred under the Photo.
 _Avoid_: Polaroid, default mode
@@ -45,7 +49,7 @@ A name in braces in a Text Block, such as {Model} or {Location}, that shows the 
 _Avoid_: Placeholder, variable, tag (in the text)
 
 **Shutter Count**:
-The number of photos the camera took up to and including this Photo, from the maker's own data in the EXIF. Some cameras do not record it.
+The number of photos the camera took up to and including this Photo, from the maker's own data in the EXIF. Some cameras do not record it. The Sony A6700, A7C II, A7CR and FX2 count only the photos taken with the mechanical shutter, so their number can be lower. Some other Sony models do not count silent-shutter photos, or start again after 65535.
 _Avoid_: File number, image number, actuations
 
 **Text Edit**:

@@ -45,6 +45,7 @@ import {
   type Rotation,
   type TextBlock,
 } from "@/lib/frame-plan";
+import { arrangementSaver, loadArrangement } from "@/lib/saved-arrangement";
 import { resetSettings as settingsForLayout } from "@/lib/text-blocks";
 import { createRenderer, type RenderJob, type Renderer } from "@/lib/renderer";
 import { fontFaceRulesInDocument, fontFacesFor } from "@/lib/font-faces";
@@ -80,6 +81,8 @@ const MAX_PREVIEW_WIDTH = 2160;
 const DEFAULT_DOWNLOAD_WIDTH = "1080";
 const REDUCED_NOTICE = "A bigger Framed Photo is past the canvas limit of this browser.";
 
+const browserStorage = () => window.localStorage;
+
 /** The per-Photo part of a render job. */
 const photoJob = (p: BatchPhoto, cities: Cities | null, settings: FrameSettings) => ({
   settings: { ...settings, textBlocks: blocksWithEdits(settings.textBlocks, p.textEdits) },
@@ -114,6 +117,8 @@ export default function FramePage() {
   const selected = batch.find((p) => p.id === selectedId) ?? null;
   const photo = selected?.file ?? null;
   const [settings, setSettings] = useState<FrameSettings>(DEFAULT_SETTINGS);
+  // Knows the last Arrangement, so the defaults and the settings after a reset are not saved until the user changes the Arrangement.
+  const [saver] = useState(() => arrangementSaver(browserStorage, DEFAULT_SETTINGS));
   const updateSettings = (change: Partial<FrameSettings>) => setSettings((s) => ({ ...s, ...change }));
   const updateBlock = (id: string, change: Partial<TextBlock>) =>
     setSettings((s) => ({ ...s, textBlocks: s.textBlocks.map((b) => (b.id === id ? { ...b, ...change } : b)) }));
@@ -152,6 +157,17 @@ export default function FramePage() {
     rendererRef.current = createRenderer();
     return () => rendererRef.current?.terminate();
   }, []);
+
+  // After the first render, because the server cannot read the saved Arrangement and both must draw the same page.
+  useEffect(() => {
+    const saved = loadArrangement(browserStorage, Object.keys(FONTS));
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- runs once, from the browser storage
+    if (saved) setSettings((s) => ({ ...s, ...saved }));
+  }, []);
+
+  useEffect(() => {
+    saver.save(settings);
+  }, [saver, settings]);
 
   useEffect(() => {
     const column = previewColumn.current;
@@ -222,9 +238,11 @@ export default function FramePage() {
     }
   };
 
-  // Reset: every shared setting back to its default, with the Text Blocks of the current Layout; the Batch and per-Photo edits stay. One render, so one Preview update.
+  // Reset: every shared setting back to its default, with the Text Blocks of the current Layout; the Batch and per-Photo edits stay. The saved Arrangement goes too, until the next change. One render, so one Preview update.
   const resetSettings = () => {
-    setSettings((s) => settingsForLayout(s));
+    const reset = settingsForLayout(settings);
+    saver.reset(reset);
+    setSettings(reset);
     setCustomRatio(null);
     setDownloadWidth(DEFAULT_DOWNLOAD_WIDTH);
     setSizeNotice(null);
