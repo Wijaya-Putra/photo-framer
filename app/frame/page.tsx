@@ -20,6 +20,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Separator } from "@/components/ui/separator";
 import { PhotoDropZone } from "@/components/photo-drop-zone";
+import { FeedbackLink } from "@/components/feedback-link";
 import { ThemeSwitch } from "@/components/theme-switch";
 import { PaletteSection } from "@/components/settings/palette-section";
 import { TextBlockSection } from "@/components/settings/text-block-section";
@@ -354,7 +355,10 @@ export default function FramePage() {
         <h1 className="text-lg font-semibold">
           <Link href="/" className="hover:underline">Photo Framer</Link>
         </h1>
-        <ThemeSwitch />
+        <div className="flex items-center gap-4">
+          <ThemeSwitch />
+          <FeedbackLink />
+        </div>
       </header>
 
       <div className="grid flex-1 content-start gap-6 p-4 lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[minmax(0,1fr)] lg:p-6">

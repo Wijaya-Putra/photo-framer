@@ -18,7 +18,7 @@ export function ThemeSwitch() {
   return (
     <div className="flex items-center gap-2">
       <Moon className="size-4 text-muted-foreground" aria-hidden />
-      <Label htmlFor="theme-switch" className="text-sm">
+      <Label htmlFor="theme-switch" className="text-sm max-sm:sr-only">
         Dark mode
       </Label>
       <Switch
