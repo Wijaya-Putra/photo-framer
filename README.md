@@ -1,10 +1,23 @@
 # Photo Framer
 
-Photo Framer puts a photo inside a white frame and writes the camera details under it, read from the photo's EXIF data:
+Photo Framer puts your photos inside a frame and writes text from their EXIF data on it: the camera, the exposure, the place and the date.
+
+**Try it: [photo-framer-xi.vercel.app](https://photo-framer-xi.vercel.app)**. Free, with no sign-up and nothing to install.
 
 ![A beach photo in a white frame, with "Shot on FUJIFILM X-M5" and "45 mm f/5.6 1/4000s ISO1250" below it](docs/images/sample.jpg)
 
-The output is a 1080 px wide JPEG. Everything happens in your browser: the photo is never uploaded, and the output keeps no EXIF data, so no GPS location leaks.
+Everything happens in your browser: your photos are never uploaded, and the output keeps no EXIF data. The place shows only if you put it in the text.
+
+## Features
+
+- **Five layouts**: Classic, Postcard, Instant, Gallery and Spine. Each one is a starting point that you can change.
+- **Text you can move**: drag a text block in the preview, or set its side, font, size, colour, alignment and rotation. Some fonts can also draw Japanese characters.
+- **Fields from the photo**: camera, lens settings, location, date and, on some cameras, the shutter count.
+- **Location without a server**: the city and country come from the photo's GPS data and a city list, on your device.
+- **Palette**: the three main colours of the photo, as swatches on the frame.
+- **Any frame**: white, black or any other colour, with a separate size for each side.
+- **Batches**: frame up to 20 photos with one set of settings and download them in one ZIP.
+- **Output**: a JPEG 1080, 2048 or 4096 px wide, or at the photo's full size.
 
 ## Quick start
 
@@ -31,23 +44,23 @@ The Postcard Location uses a city list, `public/cities.tsv`, built from [GeoName
 
 ## How to use
 
-1. Drop a photo on the page, or click the drop area to choose one.
-2. Under **Caption**, pick the EXIF tags to show (Make, Model, focal length, aperture, shutter speed, ISO).
-3. Under **Aspect Ratio**, pick 1:1, 4:5, 9:16, 3:2 or 16:9. The photo is center-cropped to fit.
-4. Move the sliders to change the frame width, caption sizes and spacing. Each value is a percent of the framed photo's width.
-5. Under **Output**, click **Download**. The file is named after your photo, for example `DSCF0412-framed.jpg`.
+1. Drop your photos on the page, or click the drop area to choose them.
+2. Pick a layout.
+3. Change the text blocks, the palette and the frame. Your text for one photo can differ from the rest of the batch.
+4. Under **Aspect Ratio**, pick a preset, type your own ratio, or keep the original. The photo is cropped to fit.
+5. Under **Output**, pick a width, then download one photo or the whole batch as a ZIP. A file is named after its photo, for example `DSCF0412-framed.jpg`.
 
-The preview is the same image as the download, rendered at the size of your screen. The page follows your system's dark mode setting; the **Dark mode** switch overrides it. A photo with no EXIF data still gets a frame; any caption line with no data is left out.
+The preview is the same image as the download, rendered at the size of your screen. The page follows your system's dark mode setting; the **Dark mode** switch overrides it. A photo with no EXIF data still gets a frame; text with no data is left out.
 
-The browser saves your last Arrangement (Layout, Frame, Text Blocks and Palette) and restores it on the next visit. **Reset settings** clears it. Photos, EXIF data and per-photo text are not saved.
+The browser saves your last arrangement (layout, frame, text blocks and palette) and restores it on the next visit. **Reset settings** clears it. Photos, EXIF data and per-photo text are not saved.
 
 ## How it works
 
 Everything runs in the browser ([ADR 0001](docs/adr/0001-render-in-the-browser.md)). There is no server API.
 
 ```
-Main thread (app/page.tsx)              Web Worker (lib/render-worker.ts)
-──────────────────────────              ─────────────────────────────────
+Main thread (app/frame/page.tsx)        Web Worker (lib/render-worker.ts)
+────────────────────────────────        ─────────────────────────────────
 reads EXIF with ExifReader
   ── Photo + EXIF + settings ────────▶  decodes the Photo upright (EXIF orientation)
                                         planFrame() → sizes, crop, caption lines
@@ -64,9 +77,11 @@ shows it as the preview / download
 
 ```
 app/
-  page.tsx                     Page state and layout: Photo, EXIF, settings, Preview, download
+  page.tsx                     Landing page
+  frame/page.tsx               The editor: Photos, EXIF, settings, Preview, download
   layout.tsx                   Root layout, fonts and theme provider
 components/photo-drop-zone.tsx Drop area / file chooser for Photos
+components/settings/           Sections of the settings panel
 components/size-slider.tsx     Slider for a size, shown in percent
 components/theme-switch.tsx    Dark mode switch
 components/ui/                 shadcn/ui components (generated, do not edit by hand)
