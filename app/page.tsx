@@ -3,6 +3,7 @@ import path from "node:path";
 import Image from "next/image";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
+import { FeedbackLink } from "@/components/feedback-link";
 import { ThemeSwitch } from "@/components/theme-switch";
 import { cn } from "@/lib/utils";
 import { LANDING } from "./landing-content";
@@ -18,7 +19,10 @@ export default function LandingPage() {
     <div className="flex min-h-screen flex-col">
       <header className="flex items-center justify-between gap-4 border-b px-4 py-3 lg:px-6">
         <span className="text-lg font-semibold">Photo Framer</span>
-        <ThemeSwitch />
+        <div className="flex items-center gap-4">
+          <ThemeSwitch />
+          <FeedbackLink />
+        </div>
       </header>
 
       <main className="flex w-full flex-col items-center gap-8 py-10 text-center lg:py-14">
